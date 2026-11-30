@@ -58,7 +58,7 @@ h1,h2,h3{font-family:"Bebas Neue","Source Sans 3",sans-serif;font-weight:400;let
 .stage-top{display:flex;align-items:center;justify-content:space-between;padding:10px 16px 0;color:#a8998a;font-size:14px}
 .light{width:14px;height:14px;border-radius:50%;background:var(--acc);opacity:.15;box-shadow:0 0 0 3px #ffffff0d}
 .fig{position:relative}.fig>svg{position:absolute;inset:0;width:100%;height:100%;display:block}.fig.fb{overflow-x:auto;overflow-y:hidden}.fig.fb>svg{right:auto}
-.run{height:236px;cursor:grab;touch-action:pan-y}#seek{display:block;width:calc(100% - 32px);margin:8px 16px;accent-color:var(--acc)}.fb{height:128px;border-top:1px solid #ffffff12}
+.trkbar{display:flex;align-items:center;gap:10px;margin:8px 0}.trkbar select{min-width:0;max-width:100%;flex:1}.run{height:236px;cursor:grab;touch-action:pan-y}#seek{display:block;width:calc(100% - 32px);margin:8px 16px;accent-color:var(--acc)}.fb{height:128px;border-top:1px solid #ffffff12}
 #run text,#fb text{font-family:"Source Sans 3",sans-serif}
 #run .st.now circle{fill:#ff4b2b}#run .st.now text.f{fill:#1a0702}#run .st.now .strum{stroke:#ff4b2b;opacity:1}#run .st.now text.pk{fill:#ff4b2b}
 /* transport */
@@ -190,6 +190,7 @@ textarea{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:1
   <div class="head">
     <h2 id="iname">Chromatic 1-2-3-4</h2>
     <div class="meta" id="imeta"></div>
+    <div class="trkbar" id="trkbar" hidden><label for="trksel">Track</label><select id="trksel"></select></div>
     <p id="itip"></p>
   </div>
   <div class="stage">
@@ -541,14 +542,14 @@ const SAMPLES=[
 
 /* ---------- state ---------- */
 let songs,prog,mins,item,bpm=60,tab='drills',editing=null,undo=null,passes=0;
-let sq='',sres=null,sbusy=false,serr='',draftName='',draftText='';
+let smore=false,sq='',sres=null,sbusy=false,serr='',draftName='',draftText='';
 const ugUrl=q=>'https://www.ultimate-guitar.com/search.php?search_type=title&value='+encodeURIComponent(q);
 const ssUrl=q=>'https://www.songsterr.com/?pattern='+encodeURIComponent(q);
-async function doSearch(q){sq=q.trim();if(!sq){serr='Type a song or artist first.';render();$('#sq').focus();return}if(sbusy)return;sbusy=true;serr='';sres=null;render();
+async function doSearch(q){smore=false;sq=q.trim();if(!sq){serr='Type a song or artist first.';render();$('#sq').focus();return}if(sbusy)return;sbusy=true;serr='';sres=null;render();
  const api=window.pywebview&&window.pywebview.api;
  if(!api||!api.search){serr='desktop'}else{try{const j=await api.search(sq);sres=j.results||[];serr=j.error||''}catch(e){serr='Search failed. Check your internet connection.'}}
  sbusy=false;render()}
-const songItem=sg=>{const p=parseSong(sg);return {id:sg.id,name:sg.name,spb:p.spb,bpb:sg.bpb,steps:p.steps,chord:p.chord,start:Math.max(30,Math.round(sg.bpm*.6)),target:sg.bpm,tip:p.chord?(p.spb>1?'Follow the arrows: down and up strokes. A dashed line is a beat you skip. Look at the next chord name before you need it.':'Strum on every beat and change shape on beat 1. Look at the next chord name before you need it.'):'Loop it slowly until every note is clean, then let auto speed-up carry it to full tempo ('+sg.bpm+' bpm).'}};
+const songItem=sg=>{const p=parseSong(sg);return {id:sg.id,gp:sg.gp,name:sg.name,spb:p.spb,bpb:sg.bpb,steps:p.steps,chord:p.chord,start:Math.max(30,Math.round(sg.bpm*.6)),target:sg.bpm,tip:p.chord?(p.spb>1?'Follow the arrows: down and up strokes. A dashed line is a beat you skip. Look at the next chord name before you need it.':'Strum on every beat and change shape on beat 1. Look at the next chord name before you need it.'):'Loop it slowly until every note is clean, then let auto speed-up carry it to full tempo ('+sg.bpm+' bpm).'}};
 const drillItem=d=>{const st=bars(d.build(),d.spb,d.bpb);return {...d,steps:st}};
 const save=()=>{LS.set('fw-songs',songs);LS.set('fw-prog',prog);LS.set('fw-mins',mins)};
 
@@ -571,6 +572,7 @@ function drawRun(){
   if(item.chord){g+=st.n&&!st.n.length?`<line x1="${x}" x2="${x}" y1="${T}" y2="${B}" stroke="#f1e9dc" stroke-width="2" stroke-dasharray="3 6" opacity=".35"/>`:`<line class="strum" x1="${x}" x2="${x}" y1="${T}" y2="${B}" stroke="#f1e9dc" stroke-width="4" stroke-linecap="round" opacity=".45"/>`;
    if(st.first)g+=`<text x="${x}" y="${T-18}" text-anchor="middle" font-size="20" font-weight="700" fill="#f1e9dc">${esc(st.c)}</text>`}
   else{if(st.t)g+=`<text class="pk" x="${x}" y="${T-20}" text-anchor="middle" font-size="${st.t.length>2?13:15}" font-weight="600" fill="#cbbfae">${esc(st.t==='target'?'aim':st.t)}</text>`;
+   if(st.len>1)st.n.forEach(([s])=>{g+=`<line x1="${x+13}" x2="${x+(st.len-1)*cw}" y1="${T+s*sg}" y2="${T+s*sg}" stroke="#f1e9dc" stroke-width="4" stroke-linecap="round" stroke-opacity=".5"/>`});
    st.n.forEach(([s,f])=>{g+=`<circle cx="${x}" cy="${T+s*sg}" r="12.5" fill="#f1e9dc"/><text class="f" x="${x}" y="${T+s*sg+5}" text-anchor="middle" font-size="15" font-weight="600" fill="#14110f">${f<0?'x':f}</text>`})}
   if(st.p)g+=`<text class="pk" x="${x}" y="${B+28}" text-anchor="middle" font-size="16" fill="#cbbfae" opacity="${st.miss?.4:1}">${st.p==='d'?'↓':'↑'}</text>`;
   tr+=`<g class="st" id="s${i}">${g}</g>`});
@@ -642,7 +644,7 @@ function showToday(){const m=Math.round((mins[today()]||0)/60);$('#today').inner
 function setBpm(v){bpm=Math.max(30,Math.min(260,Math.round(v)));$('#bpmv').value=bpm;$('#bpmv').textContent=bpm;$('#bpm').value=bpm;if(item){(prog[item.id]=prog[item.id]||{best:0,log:[]}).bpm=bpm;save();ladder()}}
 function sched(i,t){const st=item.steps[i],d=60/bpm/item.spb,beat=i%item.spb===0;
  if(beat&&$('#clk').checked)click(t,(i/item.spb)%item.bpb===0);
- if($('#snd').checked&&st.n&&st.n.length){const ns=st.n.filter(n=>n[1]>=0),dur=st.len?Math.min(2.6,d*st.len*1.05):Math.min(1.2,Math.max(.18,d*1.6));
+ if($('#snd').checked&&st.n&&st.n.length){const ns=st.n.filter(n=>n[1]>=0),dur=st.len?Math.min(4.5,d*st.len*1.05):Math.min(1.2,Math.max(.18,d*1.6));
   const v=(st.leg||LEG[st.t])?.32:.5;
   if(item.chord)ns.slice().sort((a,b)=>st.p==='u'?a[0]-b[0]:b[0]-a[0]).filter(n=>st.p!=='u'||n[0]<4).forEach(([s,f],k)=>pluck(freq(s,f),t+k*.012,Math.max(.4,dur),st.p==='u'?.18:.24));
   else ns.forEach(([s,f,sf])=>pluck(freq(s,sf??f),t,dur,ns.length>1?.36:v))}
@@ -677,7 +679,10 @@ document.addEventListener('keydown',e=>{if(e.code==='Space'&&!/INPUT|TEXTAREA|SE
 function select(it){if(playing)stop();item=it;pos=0;curStep=-1;passes=0;
  $('#iname').textContent=it.name;$('#itip').textContent=it.tip;$('#tgt').value=it.target;
  const lv=it.level!=null?LEVELS[it.level].name:it.cfg?'Scale trainer':'My song';$('#imeta').innerHTML=[lv,`Goal ${it.target} bpm`,it.chord?'Strums per beat: '+it.spb:'Notes per beat: '+it.spb,best(it.id)>=it.target?'<span style="color:var(--ok)">Done</span>':''].filter(Boolean).map(x=>`<span>${x}</span>`).join('');
- setBpm(prog[it.id]?.bpm||it.start);drawRun();drawFB();status('Space bar starts and stops.');render()}
+ setBpm(prog[it.id]?.bpm||it.start);drawRun();drawFB();status('Space bar starts and stops.');
+ {const tb=$('#trkbar'),ts=$('#trksel'),g=it.gp;if(g&&g.tracks&&g.tracks.length>1){tb.hidden=false;ts.innerHTML=g.tracks.map(t=>`<option value="${t.i}"${t.i===g.track?' selected':''}>${esc(t.name)}${t.notes?` (${t.notes} notes)`:''}</option>`).join('')}else tb.hidden=true}
+ render()}
+$('#trksel').onchange=async e=>{const sg=songs.find(x=>x.id===(item&&item.id));if(!sg||!sg.gp)return;const sel=e.target;sel.disabled=true;status('Loading that track…');let r;try{r=sg.gp.ss?await API().ss_convert(sg.gp.ss,+sel.value):await API().gp_convert(sg.gp.path,+sel.value)}catch(x){r={error:'Could not load that track.'}}sel.disabled=false;if(r.error){status(r.error);sel.value=sg.gp.track;return}sg.steps=r.steps;sg.spb=r.spb;sg.gp={...sg.gp,track:r.track,tracks:r.tracks};save();select(songItem(sg));status('Track loaded.')};
 const best=id=>prog[id]?.best||0;
 function itemRow(o,sub,extra){const b=best(o.id);return `<li><div class="item${item&&item.id===o.id?' sel':''}" data-id="${o.id}" tabindex="0" role="button" aria-current="${item&&item.id===o.id?'true':'false'}"><b>${esc(o.name)}</b><span class="best${b&&o.target&&b>=o.target?' done':''}">${b||'–'}<i>best bpm</i></span><small>${sub}</small>${extra||''}</div></li>`}
 const API=()=>window.pywebview&&window.pywebview.api;
@@ -725,7 +730,7 @@ function render(){
    ${sbusy?'<p class="hint loading">Searching</p>':''}
    ${serr==='desktop'?'<p class="hint">Built-in search works in the Fretwork Windows app. Use the links below here.</p>':serr?`<p class="err">${esc(serr)}</p>`:''}
    ${sq?`<div class="acts" style="margin-top:10px">${openBtn(ugUrl(sq),'Search Ultimate Guitar','Ultimate Guitar: '+sq)}${openBtn(ssUrl(sq),'Search Songsterr','Songsterr: '+sq)}</div>`:''}
-   ${sres&&sres.length?`<ul class="sres">${sres.map((r,i)=>`<li><b>${esc(r.title)}</b> <small>${esc(r.artist)}</small><div class="acts">${openBtn(r.url,'Open',r.artist+' - '+r.title)}${openBtn(ugUrl(r.artist+' '+r.title),'On Ultimate Guitar',r.title)}</div></li>`).join('')}</ul>`:''}
+   ${sres&&sres.length?`<ul class="sres">${(smore?sres:sres.slice(0,6)).map((r,i)=>`<li><b>${esc(r.title)}</b> <small>${esc(r.artist)}</small><div class="acts">${openBtn(r.url,'Open',r.artist+' - '+r.title)}${openBtn(ugUrl(r.artist+' '+r.title),'On Ultimate Guitar',r.title)}</div></li>`).join('')}</ul>${sres.length>6&&!smore?`<button id="smore" style="margin-top:8px">Show ${sres.length-6} more results</button>`:''}`:''}
    
    ${desk?'<button id="gpf" class="primary" style="width:100%;margin-top:12px"><svg aria-hidden="true" class="ic"><use href="#i-import"/></svg>Import a Guitar Pro file you already have</button><p class="hint" style="margin-top:6px">Only for a .gp3, .gp4 or .gp5 file that is already on your PC. For songs from the web, use Search and Import this tab instead.</p>':''}
    <h3>My songs</h3><button id="add" style="width:100%"><svg aria-hidden="true" class="ic"><use href="#i-add"/></svg>Add a song</button>${undo?`<p class="hint" style="margin-top:8px">Deleted ${esc(undo.s.name)}. <button id="undo"><svg aria-hidden="true" class="ic"><use href="#i-undo"/></svg>Undo</button></p>`:''}
@@ -746,13 +751,14 @@ function render(){
   <p class="hint" style="margin-top:12px">Tempos are logged when you press “Clean run”.</p>`;
  }
  P.innerHTML=h;
- P.querySelectorAll('.item').forEach(el=>{const go=e=>{if(e.target.closest('button'))return;const id=el.dataset.id;const d=DRILLS.find(x=>x.id===id);if(d)select(drillItem(d));else{const s=songs.find(x=>x.id===id);if(s)select(songItem(s))}};el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter')go(e)}});
+ P.querySelectorAll('.item').forEach(el=>{const go=e=>{if(e.target.closest('button'))return;const id=el.dataset.id;const d=DRILLS.find(x=>x.id===id);if(d)select(drillItem(d));else{const s=songs.find(x=>x.id===id);if(s)select(songItem(s))}showPlayer()};el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter')go(e)}});
  P.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>{editing=b.dataset.ed;render()});
  P.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const i=songs.findIndex(x=>x.id===b.dataset.del);undo={s:songs[i],i};songs.splice(i,1);save();render()});
  P.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{try{LS.set('fw-search',{sq,sres});API().open_page(b.dataset.open,b.dataset.title)}catch(e){}});
  const u=$('#undo');if(u)u.onclick=()=>{songs.splice(undo.i,0,undo.s);undo=null;save();render()};
  const a=$('#add');if(a)a.onclick=()=>{editing='new';draftName='';draftText='';undo=null;render();$('#f-name').focus()};
  const gb=$('#gpf');if(gb)gb.onclick=async()=>{let r;try{r=await API().import_gp()}catch(x){r={error:'Could not open the file.'}}addGp(r)};
+ const sm=$('#smore');if(sm)sm.onclick=()=>{smore=true;render()};
  const sf=$('#sform');if(sf)sf.onsubmit=e=>{e.preventDefault();doSearch($('#sq').value)};
  const cf=$('#scf');if(cf)cf.onchange=()=>{const g=id=>$(id);scfg={key:+g('#c-key').value,sc:g('#c-sc').value,pat:g('#c-pat').value,pos:g('#c-pos')?Math.min(+g('#c-pos').value,posCount(g('#c-sc').value)-1):0,str:g('#c-str')?+g('#c-str').value:(scfg.str??2),seq:g('#c-seq').value,spb:+g('#c-spb').value,legato:g('#c-leg').checked};LS.set('fw-scfg',scfg);select(scaleItem(scfg))};
  const f=$('#sf');if(f){
@@ -768,9 +774,10 @@ function render(){
    const p=parseSong(s);if(!p.steps.length){$('#f-err').textContent='No tab or chords found. Check that the tab has six lines starting with e| B| G| D| A| E|, or that chords are written like G C Am.';return}
    const i=songs.findIndex(x=>x.id===s.id);if(i>=0)songs[i]=s;else songs.push(s);editing=null;draftText='';save();select(songItem(s))}}
 }
+function showPlayer(){try{const m=$('#main'),t=m.getBoundingClientRect().top;if(t<0||t>innerHeight*.5)m.scrollIntoView({block:'start'})}catch(e){}}
 function addGp(r){if(!r||r.cancelled)return;if(r.error){tab='songs';serr=r.error;render();return}
  const s={id:'s-'+Date.now(),name:r.title||'Guitar Pro song',bpm:Math.max(30,Math.min(260,r.bpm||100)),bpb:r.bpb||4,spb:r.spb,mode:'even',text:'',steps:r.steps,gp:{path:r.path,ss:r.ss,track:r.track,tracks:r.tracks}};
- songs.push(s);save();tab='songs';try{history.replaceState(null,'','#songs')}catch(e){}render();select(songItem(s))}
+ songs.push(s);save();tab='songs';sres=null;try{history.replaceState(null,'','#songs')}catch(e){}render();select(songItem(s));showPlayer()}
 const TABS=[['drills','lessons'],['scales','scales'],['songs','songs'],['prog','progress']];
 function goTab(k,focus){tab=k;render();if(k==='scales'&&!(item&&item.cfg))select(scaleItem(scfg));try{const hs=TABS.find(t=>t[0]===k)[1];if(location.hash!=='#'+hs)history.replaceState(null,'','#'+hs)}catch(e){}if(focus)$('#t-'+k).focus()}
 for(const[k]of TABS){const el=$('#t-'+k);el.onclick=()=>goTab(k);el.onkeydown=e=>{const i=TABS.findIndex(t=>t[0]===k);let j=-1;if(e.key==='ArrowRight')j=(i+1)%4;if(e.key==='ArrowLeft')j=(i+3)%4;if(e.key==='Home')j=0;if(e.key==='End')j=3;if(j>=0){e.preventDefault();goTab(TABS[j][0],true)}}}

@@ -284,7 +284,7 @@ class Api:
             try:
                 got = self._win.create_file_dialog(
                     kind, directory=start if os.path.isdir(start) else "", allow_multiple=False,
-                    file_types=("Guitar Pro files (*.gp3;*.gp4;*.gp5)", "All files (*.*)"))
+                    file_types=("Guitar Pro files (*.gp;*.gp3;*.gp4;*.gp5)", "All files (*.*)"))
             except Exception as e:
                 return {"error": f"Could not open the file dialog ({e})."}
             if not got:
@@ -294,14 +294,20 @@ class Api:
 
     def gp_convert(self, path, track=None):
         try:
-            import gp_import
-            r = gp_import.convert(path, track)
+            ext = os.path.splitext(str(path))[1].lower()
+            if ext == ".gpx":
+                return {"error": "Guitar Pro 6 files (.gpx) are not supported yet. Use a .gp (Guitar Pro 7 or 8), .gp5, .gp4 or .gp3 version, or import the song from Songsterr."}
+            if ext == ".gp":
+                import gp7_import
+                r = gp7_import.convert(path, track)
+            else:
+                import gp_import
+                r = gp_import.convert(path, track)
         except Exception as e:
             import traceback
             _log("guitar pro import failed: " + traceback.format_exc())
             ext = os.path.splitext(str(path))[1].lower()
-            hint = " Newer .gp and .gpx files are not supported yet; download the .gp5 version if the site has one." if ext in (".gp", ".gpx") else ""
-            return {"error": f"Could not read that file ({e}).{hint}"}
+            return {"error": f"Could not read that file ({e}). Details are in fretwork.log."}
         if r.get("error"):
             return r
         r["path"] = path

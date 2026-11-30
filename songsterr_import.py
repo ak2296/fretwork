@@ -138,6 +138,7 @@ def convert_part(rev, tuning=None):
         if m.get("signature"):
             sig = m["signature"]
         sigs.append(sig)
+    last = {}
     bars = []
     for idx in _expand(ms):
         m, sg = ms[idx], sigs[idx]
@@ -149,18 +150,27 @@ def convert_part(rev, tuning=None):
                 if b.get("graceNote"):
                     continue
                 notes = []
+                bt = _beat_ticks(b)
                 for n in b.get("notes") or []:
-                    if n.get("rest") or n.get("tie") or b.get("rest") or "fret" not in n or "string" not in n:
+                    if n.get("rest") or b.get("rest") or "string" not in n:
                         continue
                     s = n["string"]
                     if not 0 <= s < 6:
                         continue
+                    if n.get("tie"):
+                        if s in last:
+                            last[s][3] += bt  # a tied note keeps the earlier note ringing
+                        continue
+                    if "fret" not in n:
+                        continue
                     fret = -1 if n.get("dead") else int(n["fret"])
                     snd = fret + off[s] if fret >= 0 and off[s] and fret + off[s] >= 0 else None
-                    notes.append((s, fret, snd))
+                    note = [s, fret, snd, bt]
+                    last[s] = note
+                    notes.append(note)
                 if notes:
                     ev.setdefault(int(round(pos)), []).extend(notes)
-                pos += _beat_ticks(b)
+                pos += bt
         bars.append((ticks, ev))
     tempo = ((rev.get("automations") or {}).get("tempo") or [{}])[0].get("bpm") or 100
     steps, spb, first, nn = build_steps(bars)

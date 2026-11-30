@@ -67,13 +67,21 @@ def build_steps(bars):
             unit = n_slots + 1
         for j in range(n_slots):
             ns = snap.get(j, [])
-            seen, row = set(), []
-            for s, f, snd in ns:
+            seen, row, hold = set(), [], 0
+            for note in ns:
+                s, f, snd = note[0], note[1], note[2]
                 if s in seen:
                     continue
                 seen.add(s)
                 row.append([s, f, snd] if snd is not None else [s, f])
-            steps.append({"n": row, "bar": j == 0, "p": "d" if (j // unit) % 2 == 0 else "u"})
+                if len(note) > 3 and note[3]:
+                    hold = max(hold, round(note[3] / slot))
+            st = {"n": row, "bar": j == 0}
+            if row:
+                st["p"] = "d" if (j // unit) % 2 == 0 else "u"
+                if hold > 1:
+                    st["len"] = int(hold)
+            steps.append(st)
     first = bars[0][0] if bars else 4 * TICKS_QUARTER
     while steps and not steps[-1]["n"]:
         steps.pop()
@@ -93,6 +101,7 @@ def convert(path, track=None):
     tuning = [s.value for s in sorted(tr.strings, key=lambda s: s.number)][:6]
     off = [tuning[k] - STD[k] for k in range(6)]
 
+    last = {}
     bars = []  # per bar: (ticks, [(offset, [(string_idx, fret, sound)])])
     for m in tr.measures:
         h = m.header
@@ -100,16 +109,24 @@ def convert(path, track=None):
         ev = {}
         for v in m.voices:
             for b in v.beats:
+                try:
+                    bt = int(b.duration.time)
+                except Exception:
+                    bt = TICKS_QUARTER
                 notes = []
                 for n in b.notes:
-                    if n.type in (guitarpro.NoteType.tie, guitarpro.NoteType.rest):
-                        continue
-                    if n.string > 6:
+                    if n.type == guitarpro.NoteType.rest or n.string > 6:
                         continue
                     s = n.string - 1
+                    if n.type == guitarpro.NoteType.tie:
+                        if s in last:
+                            last[s][3] += bt  # a tied note keeps the earlier note ringing
+                        continue
                     fret = -1 if n.type == guitarpro.NoteType.dead else int(n.value)
                     sound = fret + off[s] if fret >= 0 and off[s] != 0 and fret + off[s] >= 0 else None
-                    notes.append((s, fret, sound))
+                    note = [s, fret, sound, bt]
+                    last[s] = note
+                    notes.append(note)
                 if notes:
                     ev.setdefault(int(b.start - h.start), []).extend(notes)
         bars.append((ticks, ev))

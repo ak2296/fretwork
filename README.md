@@ -6,7 +6,7 @@ A guitar practice app for Windows.
 - **Scale and mode trainer**: any key, 12 scales and modes, box positions (7 three-notes-per-string shapes or 5 pentatonic shapes), diagonal, along one string, or all positions connected; up and down, groups of 3 or 4, thirds; optional legato. The fretboard shows the whole shape with roots ringed.
 - **Speed trainer**: a click that speeds up every few loops until you reach your target tempo; log clean runs and track your best tempo.
 - **Songsterr tabs**: search, press Open on a Songsterr result, press **Import this tab**. You get the full tab with every note, rhythm, bars, repeats and tempo; pick the lead track under Edit.
-- **Guitar Pro files**: on the Songs tab press **Import Guitar Pro file** (.gp3 .gp4 .gp5). Notes, rhythm, bars and tempo are exact and show like the practices; pick the track you want.
+- **Guitar Pro files**: on the Songs tab press **Import a Guitar Pro file you already have** (.gp, .gp3, .gp4, .gp5). Notes, rhythm, note lengths, bars, repeats and tempo are exact and show like the practices; pick the track you want next to the song.
 - **Your songs**: search, open a tab or chord page inside the app (a bar on top has Back and Import this tab), press **Import this tab** and you return with it ready to save. Lyrics and page clutter are ignored; tabs and chord sheets (including slash chords) are recognised. Or paste from the clipboard.
 - **Progress**: minutes practised per day, course progress per level, best clean tempo for everything you log.
 
