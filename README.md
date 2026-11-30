@@ -22,3 +22,6 @@ Windows may show a SmartScreen warning the first time because the app is not cod
 - `fretwork_app.py`: opens the interface in its own window (Edge WebView2) and provides tab search.
 - Every push to `main` builds a new `Fretwork.exe` with GitHub Actions and publishes it as the `latest` release.
 - To build locally instead, run `Build Fretwork.bat` (needs Python).
+
+## Sound
+Guitar notes are real recordings (clean, overdrive, distortion, acoustic) chosen with the **Sound** picker; **Simple synth** is the old plucked-string sound. Samples: FluidR3_GM by Frank Wen, Creative Commons Attribution 3.0, via [MIDI.js soundfonts](https://github.com/gleitz/midi-js-soundfonts) (MIT). `tools/make_samples.py` rebuilds the embedded samples.
