@@ -88,10 +88,9 @@ BAR_JS = r"""
  window.__fwBar=1;window.__fwCmd=null;
  var h=document.createElement('div');h.id='fw-bar';
  var s=h.attachShadow({mode:'open'});
- s.innerHTML='<style>:host{all:initial}.b{position:fixed;top:0;left:0;right:0;height:44px;z-index:2147483647;display:flex;gap:8px;align-items:center;padding:0 12px;background:#14161a;color:#f2efe9;font:600 14px system-ui,sans-serif;border-bottom:2px solid #e8a33d;box-sizing:border-box}button{font:inherit;cursor:pointer;border:1px solid #4a4e57;background:#23262c;color:inherit;border-radius:6px;padding:6px 12px;min-height:32px}button:hover{border-color:#e8a33d}button.p{background:#e8a33d;color:#111;border-color:#e8a33d}.t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;opacity:.85}</style><div class="b"><button id="bk">\u2190 Back to Fretwork</button><button id="pb" title="Go back one page on this website">Previous page</button><span class="t" id="t">Open the tab or chord page you want, then press Import.</span><button id="gp" title="Choose a downloaded Guitar Pro file">Open Guitar Pro file\u2026</button><button id="im" class="p">Import this tab</button></div>';
+ s.innerHTML='<style>:host{all:initial}.b{position:fixed;top:0;left:0;right:0;height:44px;z-index:2147483647;display:flex;gap:8px;align-items:center;padding:0 12px;background:#14161a;color:#f2efe9;font:600 14px system-ui,sans-serif;border-bottom:2px solid #e8a33d;box-sizing:border-box}button{font:inherit;cursor:pointer;border:1px solid #4a4e57;background:#23262c;color:inherit;border-radius:6px;padding:6px 12px;min-height:32px}button:hover{border-color:#e8a33d}button.p{background:#e8a33d;color:#111;border-color:#e8a33d}.t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;opacity:.85}</style><div class="b"><button id="bk">\u2190 Back to Fretwork</button><button id="pb" title="Go back one page on this website">Previous page</button><span class="t" id="t">Open the tab or chord page you want, then press Import.</span><button id="im" class="p">Import this tab</button></div>';
  s.getElementById('bk').onclick=function(){window.__fwCmd='back'};
  s.getElementById('pb').onclick=function(){history.back()};
- s.getElementById('gp').onclick=function(){window.__fwCmd='gp'};
  s.getElementById('im').onclick=function(){window.__fwCmd='import'};
  window.__fwMsg=function(m){s.getElementById('t').textContent=m};
  document.documentElement.appendChild(h);
@@ -170,12 +169,35 @@ class Api:
         self._mode = "app"
         self._win.load_url(self._app_url(frag))
 
+    def _browser_get(self, url, timeout=30):
+        """Download a URL from inside the browser pane (the page itself asks, like a normal visitor)."""
+        self._win.evaluate_js(
+            "window.__fwR=null;fetch(" + json.dumps(url) + ").then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})"
+            ".then(function(t){window.__fwR=t}).catch(function(e){window.__fwR='\\u0000ERR '+e});0")
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            time.sleep(0.3)
+            v = self._win.evaluate_js("window.__fwR")
+            if v is not None:
+                if v.startswith("\u0000ERR"):
+                    raise RuntimeError(v[1:])
+                return v.encode("utf-8")
+        raise RuntimeError("download timed out")
+
+    def _getter(self, url):
+        try:
+            return self._browser_get(url)
+        except Exception as e:
+            _log("browser download failed for " + url + ": " + str(e))
+            import songsterr_import
+            return songsterr_import._http(url)
+
     def _do_import_songsterr(self):
         import songsterr_import
         try:
             raw = self._win.evaluate_js("(document.getElementById('state')||{}).textContent||''") or ""
             meta = songsterr_import.parse_state(raw)
-            r = songsterr_import.convert(meta, None)
+            r = songsterr_import.convert(meta, None, self._getter)
         except Exception as e:
             import traceback
             _log("songsterr import failed: " + traceback.format_exc())
@@ -194,7 +216,7 @@ class Api:
         """Switch to another Songsterr track of an already imported song."""
         import songsterr_import
         try:
-            r = songsterr_import.convert(meta, part_id)
+            r = songsterr_import.convert(meta, part_id, self._getter)
         except Exception as e:
             _log("songsterr track failed: " + str(e))
             return {"error": f"Could not load that track ({e})."}

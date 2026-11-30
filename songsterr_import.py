@@ -63,7 +63,7 @@ def pick_part(tracks):
 
 
 def _http(url, timeout=20):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json,*/*"})
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json,*/*", "Referer": "https://www.songsterr.com/", "Origin": "https://www.songsterr.com"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
 

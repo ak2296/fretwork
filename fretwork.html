@@ -58,7 +58,7 @@ h1,h2,h3{font-family:"Bebas Neue","Source Sans 3",sans-serif;font-weight:400;let
 .stage-top{display:flex;align-items:center;justify-content:space-between;padding:10px 16px 0;color:#a8998a;font-size:14px}
 .light{width:14px;height:14px;border-radius:50%;background:var(--acc);opacity:.15;box-shadow:0 0 0 3px #ffffff0d}
 .fig{position:relative}.fig>svg{position:absolute;inset:0;width:100%;height:100%;display:block}.fig.fb{overflow-x:auto;overflow-y:hidden}.fig.fb>svg{right:auto}
-.run{height:236px}.fb{height:128px;border-top:1px solid #ffffff12}
+.run{height:236px;cursor:grab;touch-action:pan-y}#seek{display:block;width:calc(100% - 32px);margin:8px 16px;accent-color:var(--acc)}.fb{height:128px;border-top:1px solid #ffffff12}
 #run text,#fb text{font-family:"Source Sans 3",sans-serif}
 #run .st.now circle{fill:#ff4b2b}#run .st.now text.f{fill:#1a0702}#run .st.now .strum{stroke:#ff4b2b;opacity:1}#run .st.now text.pk{fill:#ff4b2b}
 /* transport */
@@ -194,7 +194,8 @@ textarea{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:1
   </div>
   <div class="stage">
     <div class="stage-top"><span>Tab · pick directions below · fretboard shows now and next</span><span class="light" id="light" title="Beat" aria-hidden="true"></span></div>
-    <div class="fig run"><svg id="run" role="img" aria-label="Scrolling tab of the current exercise"></svg></div>
+    <div class="fig run" id="runbox" tabindex="0" aria-label="Tab. Scroll, drag or use arrow keys to look ahead when stopped"><svg id="run" role="img" aria-label="Scrolling tab of the current exercise"></svg></div>
+    <input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="Scroll through the tab">
     <div class="fig fb"><svg id="fb" role="img" aria-label="Fretboard showing where your fingers go now and next"></svg></div>
   </div>
   <section class="transport" aria-label="Practice controls">
@@ -560,7 +561,7 @@ function click(t,acc){const o=ac.createOscillator(),g=ac.createGain();o.frequenc
 const freq=(s,f)=>OPEN[s]*2**(f/12);
 
 /* ---------- drawing ---------- */
-const run=$('#run'),fb=$('#fb');let G=null,F=null,track=null,curStep=-1,pos=0;
+const run=$('#run'),fb=$('#fb');let G=null,F=null,track=null,curStep=-1,pos=0,startPos=0;
 function drawRun(){
  if(!item)return;const W=run.clientWidth,H=run.clientHeight;if(!W)return;
  const T=50,B=H-42,sg=(B-T)/5,cw=item.chord?(W<520?52:66):(W<520?30:38),P=Math.round(Math.min(W*.3,230));G={T,B,sg,cw,P};
@@ -579,8 +580,16 @@ function drawRun(){
  for(let s=0;s<6;s++)h+=`<line x1="0" x2="${W}" y1="${T+s*sg}" y2="${T+s*sg}" stroke="#d9d0c3" stroke-opacity=".5" stroke-width="${1+s*.35}"/>`;
  h+=`<g id="trk">${tr}</g><rect x="0" y="0" width="26" height="${H}" fill="#14110f"/>`;
  SN.forEach((n,s)=>h+=`<text x="13" y="${T+s*sg+5}" text-anchor="middle" font-size="14" fill="#a8998a">${n}</text>`);
- run.innerHTML=h;track=run.querySelector('#trk');curStep=-1;place(pos);mark(Math.floor(pos));
+ run.innerHTML=h;const sk0=$('#seek');if(sk0){sk0.max=Math.max(1,item.steps.length-1);sk0.value=Math.min(pos,item.steps.length-1)}track=run.querySelector('#trk');curStep=-1;place(pos);mark(Math.floor(pos));
 }
+function scrubTo(p){if(playing||!item||!item.steps.length||!G)return;pos=Math.max(0,Math.min(item.steps.length-1,p));startPos=Math.floor(pos);place(pos);mark(Math.floor(pos));const sk=$('#seek');if(sk)sk.value=pos}
+{const rb=$('#runbox');let dx0=null,p0=0;
+ rb.addEventListener('wheel',e=>{if(playing)return;e.preventDefault();scrubTo(pos+(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY)/(G?G.cw:40))},{passive:false});
+ rb.addEventListener('pointerdown',e=>{if(playing)return;dx0=e.clientX;p0=pos;try{rb.setPointerCapture(e.pointerId)}catch(x){}rb.style.cursor='grabbing'});
+ rb.addEventListener('pointermove',e=>{if(dx0!==null&&G)scrubTo(p0-(e.clientX-dx0)/G.cw)});
+ const up=()=>{dx0=null;rb.style.cursor=''};rb.addEventListener('pointerup',up);rb.addEventListener('pointercancel',up);
+ rb.addEventListener('keydown',e=>{if(playing)return;const m={ArrowRight:1,ArrowLeft:-1,PageDown:8,PageUp:-8}[e.key];if(m){e.preventDefault();scrubTo(Math.round(pos)+m)}else if(e.key==='Home'){e.preventDefault();scrubTo(0)}else if(e.key==='End'){e.preventDefault();scrubTo(1e9)}});
+ $('#seek').addEventListener('input',e=>{if(playing){e.target.value=pos;return}scrubTo(+e.target.value)})}
 function place(p){if(track&&G)track.setAttribute('transform',`translate(${G.P-p*G.cw},0)`)}
 function drawFB(){
  const P=fb.parentNode,avail=P.clientWidth,H=fb.clientHeight;if(!avail)return;let W=avail;
@@ -644,13 +653,13 @@ function status(t){if(t){$('#status').textContent=t;return}const a=$('#auto').ch
  $('#status').textContent=`Loop ${passes}`+(a?(bpm<tg?` · next +${$('#inc').value} in ${ev-passes%ev} loop${ev-passes%ev>1?'s':''}`:' · target reached, log a clean run'):'')}
 function tick(){while(nextT<ac.currentTime+.12){sched(idx,nextT);nextT+=60/bpm/item.spb;idx++;if(idx>=item.steps.length){idx=0;onLoop()}}}
 function start(){if(!item||!item.steps.length)return;try{ensureAC()}catch(e){status('Audio is not available in this browser.');return}
- playing=true;passes=0;vq=[];cur=null;idx=0;const t0=ac.currentTime+.15,bd=60/bpm;let t=t0;
+ playing=true;passes=0;vq=[];cur=null;idx=Math.min(startPos,item.steps.length-1);const t0=ac.currentTime+.15,bd=60/bpm;let t=t0;
  if($('#cin').checked){for(let b=0;b<item.bpb;b++){click(t0+b*bd,b===0);vq.push({i:-1,t:t0+b*bd,beat:true})}t=t0+item.bpb*bd}
  nextT=t;timer=setInterval(tick,25);tick();$('#play').innerHTML='<svg aria-hidden="true" class="ic fill"><use href="#i-stop"/></svg><span>Stop</span>';$('#play').classList.add('on');status($('#cin').checked?'Count-in…':'Go');lastFrame=performance.now();requestAnimationFrame(frame)}
-function stop(){playing=false;clearInterval(timer);vq=[];$('#play').innerHTML='<svg aria-hidden="true" class="ic fill"><use href="#i-play"/></svg><span>Play</span>';$('#play').classList.remove('on');light.style.opacity=.15;save()}
+function stop(){playing=false;startPos=0;clearInterval(timer);vq=[];$('#play').innerHTML='<svg aria-hidden="true" class="ic fill"><use href="#i-play"/></svg><span>Play</span>';$('#play').classList.remove('on');light.style.opacity=.15;save()}
 function frame(now){if(!playing)return;const at=ac.currentTime;
  while(vq.length&&vq[0].t<=at){const e=vq.shift();if(e.beat)lastBeat=e.t;if(e.i>=0){cur=e;mark(e.i);if(e.i===0&&passes===0)status()}}
- pos=cur?cur.i+Math.min(1,(at-cur.t)/cur.d):0;place(pos);
+ pos=cur?cur.i+Math.min(1,(at-cur.t)/cur.d):idx;place(pos);{const sk=$('#seek');if(sk)sk.value=pos}
  light.style.opacity=Math.max(.15,1-(at-lastBeat)/.2);
  const dt=Math.min(.5,(now-lastFrame)/1000);lastFrame=now;const k=today();mins[k]=(mins[k]||0)+dt;if(now-saveAt>10000){saveAt=now;save();showToday();if(tab==='prog')render()}
  requestAnimationFrame(frame)}
@@ -718,7 +727,7 @@ function render(){
    ${sq?`<div class="acts" style="margin-top:10px">${openBtn(ugUrl(sq),'Search Ultimate Guitar','Ultimate Guitar: '+sq)}${openBtn(ssUrl(sq),'Search Songsterr','Songsterr: '+sq)}</div>`:''}
    ${sres&&sres.length?`<ul class="sres">${sres.map((r,i)=>`<li><b>${esc(r.title)}</b> <small>${esc(r.artist)}</small><div class="acts">${openBtn(r.url,'Open',r.artist+' - '+r.title)}${openBtn(ugUrl(r.artist+' '+r.title),'On Ultimate Guitar',r.title)}</div></li>`).join('')}</ul>`:''}
    
-   ${desk?'<button id="gpf" class="primary" style="width:100%;margin-top:12px"><svg aria-hidden="true" class="ic"><use href="#i-import"/></svg>Import Guitar Pro file (.gp3 .gp4 .gp5)</button><p class="hint" style="margin-top:6px">Exact notes, rhythm and bars, shown just like the practices. Download a Guitar Pro file from a tab site, then choose it here.</p>':''}
+   ${desk?'<button id="gpf" class="primary" style="width:100%;margin-top:12px"><svg aria-hidden="true" class="ic"><use href="#i-import"/></svg>Import a Guitar Pro file you already have</button><p class="hint" style="margin-top:6px">Only for a .gp3, .gp4 or .gp5 file that is already on your PC. For songs from the web, use Search and Import this tab instead.</p>':''}
    <h3>My songs</h3><button id="add" style="width:100%"><svg aria-hidden="true" class="ic"><use href="#i-add"/></svg>Add a song</button>${undo?`<p class="hint" style="margin-top:8px">Deleted ${esc(undo.s.name)}. <button id="undo"><svg aria-hidden="true" class="ic"><use href="#i-undo"/></svg>Undo</button></p>`:''}
    <ul class="list" style="margin-top:12px">${songs.map(s=>itemRow(s,`${s.bpm} bpm · ${parseSong(s).chord?'chords':'tab'}`,`<div class="acts"><button data-ed="${s.id}"><svg aria-hidden="true" class="ic"><use href="#i-edit"/></svg>Edit</button><button data-del="${s.id}"><svg aria-hidden="true" class="ic"><use href="#i-trash"/></svg>Delete</button></div>`)).join('')}</ul>
    ${songs.length?'':'<p class="hint">No songs yet.</p>'}
