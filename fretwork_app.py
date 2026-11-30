@@ -112,13 +112,16 @@ class Api:
         self._mode = "app"
         self._pending = None
         self._poller = None
+        self._home = None
 
     def _attach(self, window):
         self._win = window
         window.events.loaded += self._on_loaded
 
     def _app_url(self, frag=""):
-        return pathlib.Path(resource("fretwork.html")).resolve().as_uri() + frag
+        # Return to the exact address the app started from (same origin keeps saved songs and progress)
+        base = (self._home or pathlib.Path(resource("fretwork.html")).resolve().as_uri()).split("#")[0]
+        return base + frag
 
     def _on_loaded(self):
         if self._mode == "web":
@@ -164,6 +167,11 @@ class Api:
         """Show a tab or search page inside the Fretwork window."""
         if self._win is None or not str(url).startswith(("http://", "https://")):
             return {"ok": False}
+        if self._mode == "app":
+            try:
+                self._home = self._win.get_current_url() or self._home
+            except Exception:
+                pass
         self._mode = "web"
         if self._poller is None:
             self._poller = threading.Thread(target=self._poll, daemon=True)
