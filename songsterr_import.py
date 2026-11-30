@@ -69,13 +69,14 @@ def _http(url, timeout=20):
 
 
 def fetch_part(meta, part_id, getter=_http):
-    last = None
+    errs = []
     for base in CDN:
+        url = f"{base}/{meta['songId']}/{meta['revisionId']}/{meta['image']}/{part_id}.json"
         try:
-            return json.loads(getter(f"{base}/{meta['songId']}/{meta['revisionId']}/{meta['image']}/{part_id}.json").decode("utf-8"))
+            return json.loads(getter(url).decode("utf-8"))
         except Exception as e:  # try the other CDN host
-            last = e
-    raise RuntimeError(f"Could not download the notes from Songsterr ({last}).")
+            errs.append(f"{url} -> {e}")
+    raise RuntimeError("Could not download the notes from Songsterr: " + " | ".join(errs))
 
 
 def _beat_ticks(b):

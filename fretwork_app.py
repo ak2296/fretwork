@@ -173,14 +173,14 @@ class Api:
         """Download a URL from inside the browser pane (the page itself asks, like a normal visitor)."""
         self._win.evaluate_js(
             "window.__fwR=null;fetch(" + json.dumps(url) + ").then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})"
-            ".then(function(t){window.__fwR=t}).catch(function(e){window.__fwR='\\u0000ERR '+e});0")
+            ".then(function(t){window.__fwR=t}).catch(function(e){window.__fwR='__FWERR__ '+e});0")
         t0 = time.time()
         while time.time() - t0 < timeout:
             time.sleep(0.3)
             v = self._win.evaluate_js("window.__fwR")
             if v is not None:
-                if v.startswith("\u0000ERR"):
-                    raise RuntimeError(v[1:])
+                if v.startswith("__FWERR__"):
+                    raise RuntimeError(v[10:])
                 return v.encode("utf-8")
         raise RuntimeError("download timed out")
 
@@ -190,13 +190,28 @@ class Api:
         except Exception as e:
             _log("browser download failed for " + url + ": " + str(e))
             import songsterr_import
-            return songsterr_import._http(url)
+            try:
+                return songsterr_import._http(url)
+            except Exception as e2:
+                raise RuntimeError(f"browser said: {e}; direct said: {e2}")
 
     def _do_import_songsterr(self):
         import songsterr_import
         try:
+            url = self._win.get_current_url() or ""
             raw = self._win.evaluate_js("(document.getElementById('state')||{}).textContent||''") or ""
-            meta = songsterr_import.parse_state(raw)
+            m = re.search(r"-s(\d+)(?:[/?#t-]|$)", url.split("?")[0])
+            meta = None
+            if raw:
+                try:
+                    meta = songsterr_import.parse_state(raw)
+                except Exception as e:
+                    _log("state parse failed: " + str(e))
+            if meta is None or (m and int(m.group(1)) != meta["songId"]):
+                # Songsterr is a single-page site: the saved state may be from an earlier song. Reload this page's data.
+                _log(f"state mismatch or missing (url id {m.group(1) if m else None}, state id {meta and meta['songId']}); refetching {url}")
+                meta = songsterr_import.parse_state(self._browser_get(url).decode("utf-8", "replace"))
+            _log(f"songsterr meta: song {meta['songId']} rev {meta['revisionId']} image {meta['image']} tracks {[t['i'] for t in meta['tracks']]}")
             r = songsterr_import.convert(meta, None, self._getter)
         except Exception as e:
             import traceback
@@ -232,6 +247,7 @@ class Api:
             return self._do_import_songsterr()
         try:
             text = self._win.evaluate_js("document.body ? document.body.innerText : ''") or ""
+            _log(f"text import from {url}: {len(text)} chars, start: {text[:2000]!r}")
             title = self._win.evaluate_js("document.title") or ""
         except Exception:
             text = title = ""

@@ -584,7 +584,7 @@ function drawRun(){
 }
 function scrubTo(p){if(playing||!item||!item.steps.length||!G)return;pos=Math.max(0,Math.min(item.steps.length-1,p));startPos=Math.floor(pos);place(pos);mark(Math.floor(pos));const sk=$('#seek');if(sk)sk.value=pos}
 {const rb=$('#runbox');let dx0=null,p0=0;
- rb.addEventListener('wheel',e=>{if(playing)return;e.preventDefault();scrubTo(pos+(Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY)/(G?G.cw:40))},{passive:false});
+ rb.addEventListener('wheel',e=>{if(playing)return;const hz=Math.abs(e.deltaX)>Math.abs(e.deltaY);if(!hz&&!e.shiftKey)return;e.preventDefault();scrubTo(pos+(hz?e.deltaX:e.deltaY)/(G?G.cw:40))},{passive:false});
  rb.addEventListener('pointerdown',e=>{if(playing)return;dx0=e.clientX;p0=pos;try{rb.setPointerCapture(e.pointerId)}catch(x){}rb.style.cursor='grabbing'});
  rb.addEventListener('pointermove',e=>{if(dx0!==null&&G)scrubTo(p0-(e.clientX-dx0)/G.cw)});
  const up=()=>{dx0=null;rb.style.cursor=''};rb.addEventListener('pointerup',up);rb.addEventListener('pointercancel',up);
