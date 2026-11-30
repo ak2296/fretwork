@@ -7,7 +7,7 @@ import json
 import re
 import urllib.request
 
-from gp_import import STD, TICKS_QUARTER, Tup, build_steps, tech_clean
+from gp_import import STD, TICKS_QUARTER, Tup, build_steps, merge_tie, tech_clean
 
 CDN = ("https://dqsljvtekg760.cloudfront.net", "https://d3d3l6a6rcgkaf.cloudfront.net")
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
@@ -200,7 +200,7 @@ def convert_part(rev, tuning=None):
                     continue
                 notes = []
                 bt = _beat_ticks(b)
-                tup.beat(int(round(pos)), bt, b.get("tuplet"))
+                tup.beat(int(round(pos)), bt, b.get("tuplet"), True if b.get("tupletStart") else None, True if b.get("tupletStop") else None)
                 for n in b.get("notes") or []:
                     if n.get("rest") or b.get("rest") or "string" not in n:
                         continue
@@ -209,6 +209,7 @@ def convert_part(rev, tuning=None):
                         continue
                     if n.get("tie"):
                         if s in last:
+                            merge_tie(last[s], _techs(n, b, {}, s), bt)
                             last[s][3] += bt  # a tied note keeps the earlier note ringing
                         continue
                     if "fret" not in n:

@@ -5,7 +5,7 @@ import re
 import xml.etree.ElementTree as ET
 import zipfile
 
-from gp_import import STD, TICKS_QUARTER, Tup, build_steps, tech_clean
+from gp_import import STD, TICKS_QUARTER, Tup, build_steps, merge_tie, tech_clean
 from songsterr_import import _expand
 
 WHOLE = 4 * TICKS_QUARTER
@@ -240,6 +240,7 @@ def convert(path, track=None):
                         tie = n.find("Tie")
                         if tie is not None and tie.get("destination") == "true":
                             if s in last:
+                                merge_tie(last[s], _techs(n, bt, {}, s), dur)
                                 last[s][3] += dur
                             continue
                         dead = _prop(n, "Muted") is not None

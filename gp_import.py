@@ -9,23 +9,41 @@ TICKS_QUARTER = 960
 
 
 class Tup:
-    """Collects tuplet groups (start, end, n) inside one bar while beats are read in order."""
+    """Collects tuplet groups (start, end, n) inside one bar while beats are read in order.
+    A group ends when it holds n beats, when its length reaches a whole 1, 2 or 4 beats
+    (so a quarter plus an eighth triplet closes correctly), or at an explicit stop flag."""
 
     def __init__(self):
         self.groups, self.cur = [], None
 
-    def beat(self, pos, dur, n):
+    def beat(self, pos, dur, n, start=None, stop=None):
         if n and n > 1:
-            if self.cur is None or self.cur[3] >= n:
-                self.cur = [pos, pos + dur, n, 0]
+            if self.cur is None or start or (start is None and self.cur[3] >= n):
+                self.cur = [pos, pos, n, 0]
                 self.groups.append(self.cur)
             self.cur[1] = pos + dur
             self.cur[3] += 1
+            if stop or (start is None and stop is None and round(self.cur[1] - self.cur[0]) in (960, 1920, 3840)):
+                self.cur = None
         else:
             self.cur = None
 
     def out(self):
         return [(g[0], g[1], g[2]) for g in self.groups]
+
+
+def merge_tie(note, tech, bt):
+    """A tied note carries on the earlier one: keep its vibrato and the rest of its bend."""
+    if not tech or len(note) < 5 or note[4] is None:
+        return
+    t, d0 = note[4], note[3]
+    tot = d0 + bt
+    if tech.get("v") and not t.get("v"):
+        t["v"] = tech["v"]
+    if tech.get("b") and tot > 0:
+        f = d0 / tot
+        old = [[round(p * f, 3), v] for p, v in t["b"]] if t.get("b") else [[0, 0.0], [round(f, 3), 0.0]]
+        t["b"] = old + [[round(f + (1 - f) * p, 3), v] for p, v in tech["b"]]
 
 
 def tech_clean(t):
@@ -196,6 +214,7 @@ def convert(path, track=None):
                     s = n.string - 1
                     if n.type == guitarpro.NoteType.tie:
                         if s in last:
+                            merge_tie(last[s], _techs(n, b, 0, {}, s, guitarpro), bt)
                             last[s][3] += bt  # a tied note keeps the earlier note ringing
                         continue
                     fret = -1 if n.type == guitarpro.NoteType.dead else int(n.value)

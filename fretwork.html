@@ -588,10 +588,12 @@ function pluck(fr,t,dur,v,o){o=o||{};const tb=TONEBUF[tone];let rate=1,sampled=f
  let lfo=null;
  if(o.vib){const wide=o.vib>1,l=ac.createOscillator(),lg=ac.createGain(),a=t+Math.min(.2,nd*.3);l.frequency.value=wide?6.2:5.2;lg.gain.setValueAtTime(0,t);lg.gain.setValueAtTime(0,a);lg.gain.linearRampToValueAtTime(wide?55:30,a+.22);l.connect(lg);lg.connect(D);l.start(t);l.stop(end+.2);lfo=l}
  s.start(t);s.stop(end+.2);
- return{s,g,end,vol,rate,fr,sampled,lfo}}
+ return{s,g,end,vol,rate,fr,sampled,lfo,t0:t,dur:s.buffer.duration,tr:rate}}
+function fadeVoice(vo,t){if(!vo||t>=vo.end)return;try{vo.g.gain.cancelScheduledValues(t);vo.g.gain.setTargetAtTime(0,t,.012);vo.s.stop(t+.1);if(vo.lfo)vo.lfo.stop(t+.1)}catch(e){}}
 function legatoTo(vo,fr,t,dur,v,o){o=o||{};
- if(!vo||t>=vo.end||Math.abs(12*Math.log2(fr/vo.fr))>7)return null;
- try{const s=vo.s,g=vo.g.gain,end=t+Math.max(.15,dur),vol=vo.vol*(o.soft||.85);
+ if(!vo||t>=vo.end||(!o.nocap&&Math.abs(12*Math.log2(fr/vo.fr))>7))return null;
+ if(vo.sampled&&(t-vo.t0)*Math.max(1,vo.rate)>Math.min(vo.dur*.55,1.6))return null;
+ try{const s=vo.s,g=vo.g.gain,end=t+Math.max(.15,dur),vol=vo.vol*(o.soft||.92);
   s.playbackRate.setValueAtTime(vo.rate*fr/vo.fr,t);s.detune.cancelScheduledValues(t+.0005);s.detune.setValueAtTime(0,t);
   if(vo.lfo){try{vo.lfo.stop(t)}catch(e){}vo.lfo=null}
   g.cancelScheduledValues(t+.0005);g.setValueAtTime(vol,t);g.setValueAtTime(vol,Math.max(t,end-.1));g.linearRampToValueAtTime(0,end+.12);s.stop(end+.2);
@@ -753,8 +755,8 @@ function sched(i,t){const st=item.steps[i],d=60/bpm/item.spb,beat=i%item.spb===0
      if(tc.sl){const nx=nextOn(i,s);if(nx){o.glide=[soundOf(nx.n)-snd,(nx.j-i)*d];du=Math.max(du,(nx.j-i)*d*1.03)}}
      if(tc.pm)du=Math.min(du,Math.max(.1,Math.min(.26,d*.85)));if(tc.hm)du=Math.min(du,2.2)}
     const vv=many?.36:v;
-    if(tc&&tc.l){const vo=legatoTo(VOICE[s],fr,t,du,vv,o);if(vo){VOICE[s]=vo;return}o.soft=(o.soft||1)*.7}
-    VOICE[s]=pluck(fr,t,du,vv,o)})}}
+    if(tc&&tc.l){o.nocap=VOICE[s]&&VOICE[s].sl;const vo=legatoTo(VOICE[s],fr,t,du,vv,o);if(vo){vo.sl=!!(tc&&tc.sl);VOICE[s]=vo;return}o.soft=(o.soft||1)*.7}
+    fadeVoice(VOICE[s],t);VOICE[s]=pluck(fr,t,du,vv,o);VOICE[s].sl=!!(tc&&tc.sl)})}}
  vq.push({i,t,d,beat})}
 function onLoop(){passes++;const a=$('#auto').checked,tg=+$('#tgt').value||bpm,inc=+$('#inc').value||4,ev=+$('#every').value||2;
  if(a&&passes%ev===0&&bpm<tg)setBpm(Math.min(tg,bpm+inc));status()}
