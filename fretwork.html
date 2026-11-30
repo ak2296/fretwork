@@ -691,7 +691,7 @@ function render(){
  else if(tab==='songs'){
   if(editing){const s=editing==='new'?{name:draftName,bpm:90,bpb:4,spb:2,mode:'even',text:draftText||''}:songs.find(x=>x.id===editing);
    h=`<form class="form" id="sf"><h3 style="margin-top:0">${editing==='new'?'Add a song':'Edit song'}</h3>
-   <div class="row">${desk?'<button type="button" id="f-imp" class="primary"><svg aria-hidden="true" class="ic"><use href="#i-import"/></svg>Import from tab window</button>':''}<button type="button" id="f-paste"><svg aria-hidden="true" class="ic"><use href="#i-paste"/></svg>Paste from clipboard</button></div>
+   <div class="row"><button type="button" id="f-paste"><svg aria-hidden="true" class="ic"><use href="#i-paste"/></svg>Paste from clipboard</button></div>
    <label><span>Name <span aria-hidden="true" style="color:var(--acc)">*</span></span><input type="text" id="f-name" autocomplete="off" value="${esc(s.name)}" required></label>
    <div class="two"><label>Full tempo<input type="number" id="f-bpm" min="30" max="260" value="${s.bpm}"></label><label>Beats/bar<input type="number" id="f-bpb" min="2" max="12" value="${s.bpb}"></label><label>Notes/beat<select id="f-spb">${[1,2,3,4].map(n=>`<option${n===s.spb?' selected':''}>${n}</option>`).join('')}</select></label></div>
    <label>Timing for tab<select id="f-mode"><option value="even"${s.mode==='even'?' selected':''}>Even: every note gets one slot</option><option value="dash"${s.mode==='dash'?' selected':''}>Follow dashes: each column is one slot</option></select></label>
@@ -702,12 +702,12 @@ function render(){
   }else{
    const openBtn=(url,label,title)=>desk?`<button data-open="${esc(url)}" data-title="${esc(title||label)}"><svg aria-hidden="true" class="ic"><use href="#i-open"/></svg>${esc(label)}</button>`:`<a href="${esc(url)}" target="_blank" rel="noopener"><svg aria-hidden="true" class="ic"><use href="#i-open"/></svg>${esc(label)}</a>`;
    h=`<h3 style="margin-top:0">Find a song</h3><label for="sq" class="flabel">Song or artist</label><form id="sform" class="srch" role="search"><input type="search" id="sq" placeholder="e.g. a song title" value="${esc(sq)}" autocomplete="off"><button type="submit"${sbusy?' disabled aria-busy="true"':''}><svg aria-hidden="true" class="ic"><use href="#i-search"/></svg>${sbusy?'Searching':'Search'}</button></form>
-   <p class="hint" style="margin-top:8px">${desk?'Search, open a tab or chord page in the tab window, then press “Import from tab window”. Ultimate Guitar pages import best: their tabs and chord sheets are plain text.':'Search, open a tab page, copy it (Ctrl+A, Ctrl+C), then press “Add a song” and paste. Lyrics and other page text are ignored.'}</p>
+   <p class="hint" style="margin-top:8px">${desk?'Search and press Open. The page opens inside Fretwork with a bar on top: press “Import this tab” and you come back here with it ready to save. Ultimate Guitar pages import best: their tabs and chord sheets are plain text.':'Search, open a tab page, copy it (Ctrl+A, Ctrl+C), then press “Add a song” and paste. Lyrics and other page text are ignored.'}</p>
    ${sbusy?'<p class="hint loading">Searching</p>':''}
    ${serr==='desktop'?'<p class="hint">Built-in search works in the Fretwork Windows app. Use the links below here.</p>':serr?`<p class="err">${esc(serr)}</p>`:''}
    ${sq?`<div class="acts" style="margin-top:10px">${openBtn(ugUrl(sq),'Search Ultimate Guitar','Ultimate Guitar: '+sq)}${desk?'':openBtn(ssUrl(sq),'Search Songsterr')}</div>`:''}
    ${sres&&sres.length?`<ul class="sres">${sres.map((r,i)=>`<li><b>${esc(r.title)}</b> <small>${esc(r.artist)}</small><div class="acts">${openBtn(r.url,'Open',r.artist+' - '+r.title)}${openBtn(ugUrl(r.artist+' '+r.title),'On Ultimate Guitar',r.title)}</div></li>`).join('')}</ul>`:''}
-   ${desk?'<button id="imp" class="primary" style="width:100%;margin-top:12px"><svg aria-hidden="true" class="ic"><use href="#i-import"/></svg>Import from tab window</button>':''}
+   
    <h3>My songs</h3><button id="add" style="width:100%"><svg aria-hidden="true" class="ic"><use href="#i-add"/></svg>Add a song</button>${undo?`<p class="hint" style="margin-top:8px">Deleted ${esc(undo.s.name)}. <button id="undo"><svg aria-hidden="true" class="ic"><use href="#i-undo"/></svg>Undo</button></p>`:''}
    <ul class="list" style="margin-top:12px">${songs.map(s=>itemRow(s,`${s.bpm} bpm · ${parseSong(s).chord?'chords':'tab'}`,`<div class="acts"><button data-ed="${s.id}"><svg aria-hidden="true" class="ic"><use href="#i-edit"/></svg>Edit</button><button data-del="${s.id}"><svg aria-hidden="true" class="ic"><use href="#i-trash"/></svg>Delete</button></div>`)).join('')}</ul>
    ${songs.length?'':'<p class="hint">No songs yet.</p>'}
@@ -729,10 +729,9 @@ function render(){
  P.querySelectorAll('.item').forEach(el=>{const go=e=>{if(e.target.closest('button'))return;const id=el.dataset.id;const d=DRILLS.find(x=>x.id===id);if(d)select(drillItem(d));else{const s=songs.find(x=>x.id===id);if(s)select(songItem(s))}};el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter')go(e)}});
  P.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>{editing=b.dataset.ed;render()});
  P.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const i=songs.findIndex(x=>x.id===b.dataset.del);undo={s:songs[i],i};songs.splice(i,1);save();render()});
- P.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{try{API().open_page(b.dataset.open,b.dataset.title)}catch(e){}});
+ P.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{try{LS.set('fw-search',{sq,sres});API().open_page(b.dataset.open,b.dataset.title)}catch(e){}});
  const u=$('#undo');if(u)u.onclick=()=>{songs.splice(undo.i,0,undo.s);undo=null;save();render()};
  const a=$('#add');if(a)a.onclick=()=>{editing='new';draftName='';draftText='';undo=null;render();$('#f-name').focus()};
- const im=$('#imp');if(im)im.onclick=()=>{editing='new';draftName='';draftText='';undo=null;render();importPage()};
  const sf=$('#sform');if(sf)sf.onsubmit=e=>{e.preventDefault();doSearch($('#sq').value)};
  const cf=$('#scf');if(cf)cf.onchange=()=>{const g=id=>$(id);scfg={key:+g('#c-key').value,sc:g('#c-sc').value,pat:g('#c-pat').value,pos:g('#c-pos')?Math.min(+g('#c-pos').value,posCount(g('#c-sc').value)-1):0,str:g('#c-str')?+g('#c-str').value:(scfg.str??2),seq:g('#c-seq').value,spb:+g('#c-spb').value,legato:g('#c-leg').checked};LS.set('fw-scfg',scfg);select(scaleItem(scfg))};
  const f=$('#sf');if(f){
@@ -741,22 +740,20 @@ function render(){
   const orig=$('#f-text').value+'|'+$('#f-name').value;const cb=$('#f-cancel');cb.onclick=()=>{const dirty=($('#f-text').value+'|'+$('#f-name').value)!==orig;if(dirty&&!cb.dataset.arm){cb.dataset.arm=1;cb.textContent='Discard changes?';cb.classList.add('warn');return}editing=null;draftName='';draftText='';render()};
   $('#f-paste').onclick=async()=>{let t='';const api=API();try{t=api&&api.clipboard?await api.clipboard():await navigator.clipboard.readText()}catch(e){}
    if(!t){$('#f-err').textContent='Could not read the clipboard here. Click in the box and press Ctrl+V instead.';return}$('#f-err').textContent='';$('#f-text').value=t;prev()};
-  const fi=$('#f-imp');if(fi)fi.onclick=importPage;
   f.onsubmit=e=>{e.preventDefault();const s={id:editing==='new'?'s-'+Date.now():editing,name:$('#f-name').value.trim()||'Untitled song',bpm:Math.max(30,Math.min(260,+$('#f-bpm').value||90)),bpb:Math.max(2,Math.min(12,+$('#f-bpb').value||4)),spb:+$('#f-spb').value,mode:$('#f-mode').value,text:$('#f-text').value};
    const p=parseSong(s);if(!p.steps.length){$('#f-err').textContent='No tab or chords found. Check that the tab has six lines starting with e| B| G| D| A| E|, or that chords are written like G C Am.';return}
    const i=songs.findIndex(x=>x.id===s.id);if(i>=0)songs[i]=s;else songs.push(s);editing=null;draftText='';save();select(songItem(s))}}
 }
-async function importPage(){const api=API();if(!api||!api.import_page)return;const e=$('#f-err'),pv=$('#f-prev'),bt=$('#f-imp');if(bt){if(bt.disabled)return;bt.disabled=true;bt.setAttribute('aria-busy','true')}const done=()=>{if(bt){bt.disabled=false;bt.removeAttribute('aria-busy')}};if(pv)pv.textContent='Reading the tab window…';
- let r;try{r=await api.import_page()}catch(x){r={error:'Could not read the tab window.'}}
- done();if(r.error){if(e)e.textContent=r.error;if(pv)pv.textContent='';return}
- const s={text:r.text,bpb:4,spb:2,mode:'even'},p=parseSong(s);
- if(!p.steps.length){if(e)e.textContent='No tab or chords found on that page. Songsterr shows tabs as pictures, so open the song on Ultimate Guitar instead.';if(pv)pv.textContent='';return}
- if(e)e.textContent='';$('#f-text').value=r.text;if(!$('#f-name').value.trim()&&r.title)$('#f-name').value=r.title;$('#f-text').dispatchEvent(new Event('input'))}
 const TABS=[['drills','lessons'],['scales','scales'],['songs','songs'],['prog','progress']];
 function goTab(k,focus){tab=k;render();if(k==='scales'&&!(item&&item.cfg))select(scaleItem(scfg));try{const hs=TABS.find(t=>t[0]===k)[1];if(location.hash!=='#'+hs)history.replaceState(null,'','#'+hs)}catch(e){}if(focus)$('#t-'+k).focus()}
 for(const[k]of TABS){const el=$('#t-'+k);el.onclick=()=>goTab(k);el.onkeydown=e=>{const i=TABS.findIndex(t=>t[0]===k);let j=-1;if(e.key==='ArrowRight')j=(i+1)%4;if(e.key==='ArrowLeft')j=(i+3)%4;if(e.key==='Home')j=0;if(e.key==='End')j=3;if(j>=0){e.preventDefault();goTab(TABS[j][0],true)}}}
 window.addEventListener('hashchange',()=>{const t=TABS.find(t=>'#'+t[1]===location.hash);if(t&&t[0]!==tab)goTab(t[0])});
-window.addEventListener('pywebviewready',()=>render());
+window.addEventListener('pywebviewready',async()=>{
+ const sv=LS.get('fw-search',null);if(sv&&!sres){sq=sv.sq||'';sres=sv.sres||null}
+ let p={};try{p=await API().take_pending()||{}}catch(e){}
+ if(p.text){tab='songs';editing='new';draftName=p.title||'';draftText=p.text;try{history.replaceState(null,'','#songs')}catch(e){}render();
+  const e=$('#f-err');if(e&&!parseSong({text:p.text,bpb:4,spb:2,mode:'even'}).steps.length)e.textContent='No tab or chords found on that page. Songsterr shows tabs as pictures, so open the song on Ultimate Guitar instead.'}
+ else render()});
 
 /* ---------- boot ---------- */
 function boot(data){data=data||{};

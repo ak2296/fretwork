@@ -6,7 +6,10 @@ Windows 10/11) and adds tab search, which a browser page cannot do.
 import json
 import os
 import re
+import pathlib
 import sys
+import threading
+import time
 import urllib.parse
 import urllib.request
 
@@ -79,45 +82,103 @@ def _read_clipboard():
         return ""
 
 
+BAR_JS = r"""
+(function(){
+ if(window.__fwBar&&document.getElementById('fw-bar'))return;
+ window.__fwBar=1;window.__fwCmd=null;
+ var h=document.createElement('div');h.id='fw-bar';
+ var s=h.attachShadow({mode:'open'});
+ s.innerHTML='<style>:host{all:initial}.b{position:fixed;top:0;left:0;right:0;height:44px;z-index:2147483647;display:flex;gap:8px;align-items:center;padding:0 12px;background:#14161a;color:#f2efe9;font:600 14px system-ui,sans-serif;border-bottom:2px solid #e8a33d;box-sizing:border-box}button{font:inherit;cursor:pointer;border:1px solid #4a4e57;background:#23262c;color:inherit;border-radius:6px;padding:6px 12px;min-height:32px}button:hover{border-color:#e8a33d}button.p{background:#e8a33d;color:#111;border-color:#e8a33d}.t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;opacity:.85}</style><div class="b"><button id="bk">\u2190 Back to Fretwork</button><button id="pb" title="Previous page">\u25C0</button><span class="t" id="t">Open the tab or chord page you want, then press Import.</span><button class="p" id="im">Import this tab</button></div>';
+ s.getElementById('bk').onclick=function(){window.__fwCmd='back'};
+ s.getElementById('pb').onclick=function(){history.back()};
+ s.getElementById('im').onclick=function(){window.__fwCmd='import'};
+ window.__fwMsg=function(m){s.getElementById('t').textContent=m};
+ document.documentElement.appendChild(h);
+ document.documentElement.style.setProperty('margin-top','44px','important');
+})();
+"""
+
+
 class Api:
     """Functions the page can call as window.pywebview.api.<name>().
 
-    Names starting with _ are kept private (not exposed to the page)."""
+    Names starting with _ are kept private (not exposed to the page).
+    Fretwork uses ONE window. Opening a tab page loads it in that window with a
+    small Fretwork bar on top (Back / Import). Import reads the page text only
+    when you press the button, then returns to Fretwork with the text ready."""
 
     def __init__(self):
-        self._viewer = None
+        self._win = None
+        self._mode = "app"
+        self._pending = None
+        self._poller = None
 
-    def _viewer_closed(self):
-        self._viewer = None
+    def _attach(self, window):
+        self._win = window
+        window.events.loaded += self._on_loaded
+
+    def _app_url(self, frag=""):
+        return pathlib.Path(resource("fretwork.html")).resolve().as_uri() + frag
+
+    def _on_loaded(self):
+        if self._mode == "web":
+            try:
+                self._win.evaluate_js(BAR_JS)
+            except Exception:
+                pass
+
+    def _poll(self):
+        while True:
+            time.sleep(0.35)
+            if self._mode != "web":
+                continue
+            try:
+                cmd = self._win.evaluate_js("(function(){var c=window.__fwCmd;window.__fwCmd=null;return c||''})()")
+            except Exception:
+                continue
+            if cmd == "back":
+                self._go_app("#songs")
+            elif cmd == "import":
+                self._do_import()
+
+    def _go_app(self, frag):
+        self._mode = "app"
+        self._win.load_url(self._app_url(frag))
+
+    def _do_import(self):
+        try:
+            text = self._win.evaluate_js("document.body ? document.body.innerText : ''") or ""
+            title = self._win.evaluate_js("document.title") or ""
+        except Exception:
+            text = title = ""
+        if not text.strip():
+            try:
+                self._win.evaluate_js("window.__fwMsg&&window.__fwMsg('The page is still loading. Wait a moment and press Import again.')")
+            except Exception:
+                pass
+            return
+        self._pending = {"text": text, "title": _clean_title(title)}
+        self._go_app("#songs")
 
     def open_page(self, url, title="Tab"):
-        """Open a tab or search page in Fretwork's own tab window."""
-        try:
-            if self._viewer is not None:
-                self._viewer.load_url(url)
-                self._viewer.set_title(f"Fretwork tab window - {title}")
-                self._viewer.show()
-                return {"ok": True}
-        except Exception:
-            self._viewer = None
-        self._viewer = webview.create_window(f"Fretwork tab window - {title}", url=url, width=1050, height=850)
-        self._viewer.events.closed += self._viewer_closed
+        """Show a tab or search page inside the Fretwork window."""
+        if self._win is None or not str(url).startswith(("http://", "https://")):
+            return {"ok": False}
+        self._mode = "web"
+        if self._poller is None:
+            self._poller = threading.Thread(target=self._poll, daemon=True)
+            self._poller.start()
+        self._win.load_url(url)
         return {"ok": True}
 
-    def import_page(self):
-        """Read the text of the page you have open in the tab window (only when you press Import)."""
-        if self._viewer is None:
-            return {"error": "No tab window is open. Search for a song and open a tab or chord page first."}
-        try:
-            text = self._viewer.evaluate_js("document.body ? document.body.innerText : ''") or ""
-            title = self._viewer.evaluate_js("document.title") or ""
-        except Exception as e:
-            return {"error": f"Could not read the tab window ({e})."}
-        if not text.strip():
-            return {"error": "The tab window is still loading or empty. Wait a moment and try again."}
-        return {"text": text, "title": _clean_title(title)}
+    def take_pending(self):
+        """Text imported from a tab page, handed to Fretwork once after it reloads."""
+        p, self._pending = self._pending, None
+        return p or {}
 
     def clipboard(self):
+        if self._mode != "app":
+            return ""
         try:
             return _read_clipboard()
         except Exception:
@@ -161,14 +222,16 @@ class Api:
 
 def main():
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
-    webview.create_window(
+    api = Api()
+    window = webview.create_window(
         "Fretwork",
         url=resource("fretwork.html"),
-        js_api=Api(),
+        js_api=api,
         width=1280,
         height=860,
         min_size=(420, 600),
     )
+    api._attach(window)
     # private_mode=False + storage_path keeps your songs and progress between runs
     try:
         webview.start(private_mode=False, storage_path=data_dir(), icon=resource("fretwork.ico"))
