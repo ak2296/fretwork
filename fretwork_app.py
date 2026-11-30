@@ -88,9 +88,10 @@ BAR_JS = r"""
  window.__fwBar=1;window.__fwCmd=null;
  var h=document.createElement('div');h.id='fw-bar';
  var s=h.attachShadow({mode:'open'});
- s.innerHTML='<style>:host{all:initial}.b{position:fixed;top:0;left:0;right:0;height:44px;z-index:2147483647;display:flex;gap:8px;align-items:center;padding:0 12px;background:#14161a;color:#f2efe9;font:600 14px system-ui,sans-serif;border-bottom:2px solid #e8a33d;box-sizing:border-box}button{font:inherit;cursor:pointer;border:1px solid #4a4e57;background:#23262c;color:inherit;border-radius:6px;padding:6px 12px;min-height:32px}button:hover{border-color:#e8a33d}button.p{background:#e8a33d;color:#111;border-color:#e8a33d}.t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;opacity:.85}</style><div class="b"><button id="bk">\u2190 Back to Fretwork</button><button id="pb" title="Previous page">\u25C0</button><span class="t" id="t">Open the tab or chord page you want, then press Import.</span><button class="p" id="im">Import this tab</button></div>';
+ s.innerHTML='<style>:host{all:initial}.b{position:fixed;top:0;left:0;right:0;height:44px;z-index:2147483647;display:flex;gap:8px;align-items:center;padding:0 12px;background:#14161a;color:#f2efe9;font:600 14px system-ui,sans-serif;border-bottom:2px solid #e8a33d;box-sizing:border-box}button{font:inherit;cursor:pointer;border:1px solid #4a4e57;background:#23262c;color:inherit;border-radius:6px;padding:6px 12px;min-height:32px}button:hover{border-color:#e8a33d}button.p{background:#e8a33d;color:#111;border-color:#e8a33d}.t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;opacity:.85}</style><div class="b"><button id="bk">\u2190 Back to Fretwork</button><button id="pb" title="Previous page">\u25C0</button><span class="t" id="t">Open the tab or chord page you want, then press Import.</span><button id="gp">Guitar Pro file\u2026</button><button class="p" id="im">Import this tab</button></div>';
  s.getElementById('bk').onclick=function(){window.__fwCmd='back'};
  s.getElementById('pb').onclick=function(){history.back()};
+ s.getElementById('gp').onclick=function(){window.__fwCmd='gp'};
  s.getElementById('im').onclick=function(){window.__fwCmd='import'};
  window.__fwMsg=function(m){s.getElementById('t').textContent=m};
  document.documentElement.appendChild(h);
@@ -143,6 +144,18 @@ class Api:
                 self._go_app("#songs")
             elif cmd == "import":
                 self._do_import()
+            elif cmd == "gp":
+                r = self.import_gp()
+                if r.get("cancelled"):
+                    continue
+                if r.get("error"):
+                    try:
+                        self._win.evaluate_js("window.__fwMsg&&window.__fwMsg(" + json.dumps(r["error"]) + ")")
+                    except Exception:
+                        pass
+                    continue
+                self._pending = {"gp": r}
+                self._go_app("#songs")
 
     def _go_app(self, frag):
         self._mode = "app"
@@ -178,6 +191,37 @@ class Api:
             self._poller.start()
         self._win.load_url(url)
         return {"ok": True}
+
+    def import_gp(self, path=None):
+        """Choose a Guitar Pro file (.gp3 .gp4 .gp5) and convert it to Fretwork steps."""
+        if not path:
+            kind = getattr(getattr(webview, "FileDialog", None), "OPEN", None) or webview.OPEN_DIALOG
+            start = os.path.join(os.path.expanduser("~"), "Downloads")
+            try:
+                got = self._win.create_file_dialog(
+                    kind, directory=start if os.path.isdir(start) else "", allow_multiple=False,
+                    file_types=("Guitar Pro files (*.gp3;*.gp4;*.gp5)", "All files (*.*)"))
+            except Exception as e:
+                return {"error": f"Could not open the file dialog ({e})."}
+            if not got:
+                return {"cancelled": True}
+            path = got[0]
+        return self.gp_convert(path, None)
+
+    def gp_convert(self, path, track=None):
+        try:
+            import gp_import
+            r = gp_import.convert(path, track)
+        except Exception as e:
+            ext = os.path.splitext(str(path))[1].lower()
+            hint = " Newer .gp and .gpx files are not supported yet; download the .gp5 version if the site has one." if ext in (".gp", ".gpx") else ""
+            return {"error": f"Could not read that file ({e}).{hint}"}
+        if r.get("error"):
+            return r
+        r["path"] = path
+        if not r.get("title"):
+            r["title"] = os.path.splitext(os.path.basename(path))[0]
+        return r
 
     def take_pending(self):
         """Text imported from a tab page, handed to Fretwork once after it reloads."""

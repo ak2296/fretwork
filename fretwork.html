@@ -499,6 +499,7 @@ const DRILLS=LEVELS.flatMap((L,li)=>L.ex.map(e=>({...e,level:li})));
 
 /* ---------- song parsing ---------- */
 function parseSong(sg){
+ if(sg.steps&&sg.steps.length)return {steps:sg.steps,chord:false,spb:sg.spb};
  const L=sg.text.replace(/\r/g,'').split('\n'),sys=[];let run=[];
  for(const ln of L){const m=ln.match(/^\s*[A-Ga-g][#b]?\s*[|:](.*)$/);if(m&&/-/.test(m[1])){run.push(m[1]);if(run.length===6){sys.push(run);run=[]}}else run=[]}
  if(!sys.length){
@@ -691,23 +692,24 @@ function render(){
  else if(tab==='songs'){
   if(editing){const s=editing==='new'?{name:draftName,bpm:90,bpb:4,spb:2,mode:'even',text:draftText||''}:songs.find(x=>x.id===editing);
    h=`<form class="form" id="sf"><h3 style="margin-top:0">${editing==='new'?'Add a song':'Edit song'}</h3>
-   <div class="row"><button type="button" id="f-paste"><svg aria-hidden="true" class="ic"><use href="#i-paste"/></svg>Paste from clipboard</button></div>
+   <div class="row"${s.steps?' hidden':''}><button type="button" id="f-paste"><svg aria-hidden="true" class="ic"><use href="#i-paste"/></svg>Paste from clipboard</button></div>
    <label><span>Name <span aria-hidden="true" style="color:var(--acc)">*</span></span><input type="text" id="f-name" autocomplete="off" value="${esc(s.name)}" required></label>
    <div class="two"><label>Full tempo<input type="number" id="f-bpm" min="30" max="260" value="${s.bpm}"></label><label>Beats/bar<input type="number" id="f-bpb" min="2" max="12" value="${s.bpb}"></label><label>Notes/beat<select id="f-spb">${[1,2,3,4].map(n=>`<option${n===s.spb?' selected':''}>${n}</option>`).join('')}</select></label></div>
    <label>Timing for tab<select id="f-mode"><option value="even"${s.mode==='even'?' selected':''}>Even: every note gets one slot</option><option value="dash"${s.mode==='dash'?' selected':''}>Follow dashes: each column is one slot</option></select></label>
-   <label>Tab or chords<textarea id="f-text" aria-describedby="f-prev f-err" spellcheck="false" placeholder="Paste a tab or chord sheet here. Lyrics, headings and other text on the page are ignored.">${esc(s.text)}</textarea></label>
+   ${s.steps?`<label>Guitar Pro track<select id="f-trk">${s.gp.tracks.map(t=>`<option value="${t.i}"${t.i===s.gp.track?' selected':''}>${esc(t.name)} (${t.notes} notes)</option>`).join('')}</select></label><p class="hint">Imported from a Guitar Pro file: notes, rhythm and bars are exact. Pick the track you want to practise.</p>`:''}<label${s.steps?' hidden':''}>Tab or chords<textarea id="f-text" aria-describedby="f-prev f-err" spellcheck="false" placeholder="Paste a tab or chord sheet here. Lyrics, headings and other text on the page are ignored.">${esc(s.text)}</textarea></label>
    <p class="hint" id="f-prev"></p>
    <p class="err" id="f-err" role="alert"></p>
    <div class="row"><button type="submit" class="primary">Save and practise</button><button type="button" id="f-cancel">Cancel</button></div></form>`;
   }else{
    const openBtn=(url,label,title)=>desk?`<button data-open="${esc(url)}" data-title="${esc(title||label)}"><svg aria-hidden="true" class="ic"><use href="#i-open"/></svg>${esc(label)}</button>`:`<a href="${esc(url)}" target="_blank" rel="noopener"><svg aria-hidden="true" class="ic"><use href="#i-open"/></svg>${esc(label)}</a>`;
    h=`<h3 style="margin-top:0">Find a song</h3><label for="sq" class="flabel">Song or artist</label><form id="sform" class="srch" role="search"><input type="search" id="sq" placeholder="e.g. a song title" value="${esc(sq)}" autocomplete="off"><button type="submit"${sbusy?' disabled aria-busy="true"':''}><svg aria-hidden="true" class="ic"><use href="#i-search"/></svg>${sbusy?'Searching':'Search'}</button></form>
-   <p class="hint" style="margin-top:8px">${desk?'Search and press Open. The page opens inside Fretwork with a bar on top: press “Import this tab” and you come back here with it ready to save. Ultimate Guitar pages import best: their tabs and chord sheets are plain text.':'Search, open a tab page, copy it (Ctrl+A, Ctrl+C), then press “Add a song” and paste. Lyrics and other page text are ignored.'}</p>
+   <p class="hint" style="margin-top:8px">${desk?'Search and press Open. The page opens inside Fretwork with a bar on top: press “Import this tab” for a text tab, or “Guitar Pro file” after you download one, and you come back here with it ready. Ultimate Guitar pages import best: their tabs and chord sheets are plain text.':'Search, open a tab page, copy it (Ctrl+A, Ctrl+C), then press “Add a song” and paste. Lyrics and other page text are ignored.'}</p>
    ${sbusy?'<p class="hint loading">Searching</p>':''}
    ${serr==='desktop'?'<p class="hint">Built-in search works in the Fretwork Windows app. Use the links below here.</p>':serr?`<p class="err">${esc(serr)}</p>`:''}
    ${sq?`<div class="acts" style="margin-top:10px">${openBtn(ugUrl(sq),'Search Ultimate Guitar','Ultimate Guitar: '+sq)}${desk?'':openBtn(ssUrl(sq),'Search Songsterr')}</div>`:''}
    ${sres&&sres.length?`<ul class="sres">${sres.map((r,i)=>`<li><b>${esc(r.title)}</b> <small>${esc(r.artist)}</small><div class="acts">${openBtn(r.url,'Open',r.artist+' - '+r.title)}${openBtn(ugUrl(r.artist+' '+r.title),'On Ultimate Guitar',r.title)}</div></li>`).join('')}</ul>`:''}
    
+   ${desk?'<button id="gpf" class="primary" style="width:100%;margin-top:12px"><svg aria-hidden="true" class="ic"><use href="#i-import"/></svg>Import Guitar Pro file (.gp3 .gp4 .gp5)</button><p class="hint" style="margin-top:6px">Exact notes, rhythm and bars, shown just like the practices. Download a Guitar Pro file from a tab site, then choose it here.</p>':''}
    <h3>My songs</h3><button id="add" style="width:100%"><svg aria-hidden="true" class="ic"><use href="#i-add"/></svg>Add a song</button>${undo?`<p class="hint" style="margin-top:8px">Deleted ${esc(undo.s.name)}. <button id="undo"><svg aria-hidden="true" class="ic"><use href="#i-undo"/></svg>Undo</button></p>`:''}
    <ul class="list" style="margin-top:12px">${songs.map(s=>itemRow(s,`${s.bpm} bpm · ${parseSong(s).chord?'chords':'tab'}`,`<div class="acts"><button data-ed="${s.id}"><svg aria-hidden="true" class="ic"><use href="#i-edit"/></svg>Edit</button><button data-del="${s.id}"><svg aria-hidden="true" class="ic"><use href="#i-trash"/></svg>Delete</button></div>`)).join('')}</ul>
    ${songs.length?'':'<p class="hint">No songs yet.</p>'}
@@ -732,18 +734,25 @@ function render(){
  P.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{try{LS.set('fw-search',{sq,sres});API().open_page(b.dataset.open,b.dataset.title)}catch(e){}});
  const u=$('#undo');if(u)u.onclick=()=>{songs.splice(undo.i,0,undo.s);undo=null;save();render()};
  const a=$('#add');if(a)a.onclick=()=>{editing='new';draftName='';draftText='';undo=null;render();$('#f-name').focus()};
+ const gb=$('#gpf');if(gb)gb.onclick=async()=>{let r;try{r=await API().import_gp()}catch(x){r={error:'Could not open the file.'}}addGp(r)};
  const sf=$('#sform');if(sf)sf.onsubmit=e=>{e.preventDefault();doSearch($('#sq').value)};
  const cf=$('#scf');if(cf)cf.onchange=()=>{const g=id=>$(id);scfg={key:+g('#c-key').value,sc:g('#c-sc').value,pat:g('#c-pat').value,pos:g('#c-pos')?Math.min(+g('#c-pos').value,posCount(g('#c-sc').value)-1):0,str:g('#c-str')?+g('#c-str').value:(scfg.str??2),seq:g('#c-seq').value,spb:+g('#c-spb').value,legato:g('#c-leg').checked};LS.set('fw-scfg',scfg);select(scaleItem(scfg))};
  const f=$('#sf');if(f){
-  const prev=()=>{const s={text:$('#f-text').value,bpb:+$('#f-bpb').value||4,spb:+$('#f-spb').value,mode:$('#f-mode').value};$('#f-prev').textContent=chordSummary(parseSong(s),s.bpb)};
+  let gpCur=null;if(editing!=='new'){const sx=songs.find(x=>x.id===editing);if(sx&&sx.steps)gpCur={steps:sx.steps,spb:sx.spb,gp:sx.gp}}
+  const trk=$('#f-trk');if(trk)trk.onchange=async()=>{let r;try{r=await API().gp_convert(gpCur.gp.path,+trk.value)}catch(x){r={error:'Could not read the file again. It may have moved.'}}if(r.error){$('#f-err').textContent=r.error;return}gpCur={steps:r.steps,spb:r.spb,gp:{...gpCur.gp,track:r.track}};$('#f-err').textContent='';$('#f-prev').textContent=r.notes+' notes in this track.'};
+  const prev=()=>{if(gpCur){$('#f-prev').textContent=gpCur.steps.filter(x=>x.n.length).length+' note positions.';return}const s={text:$('#f-text').value,bpb:+$('#f-bpb').value||4,spb:+$('#f-spb').value,mode:$('#f-mode').value};$('#f-prev').textContent=chordSummary(parseSong(s),s.bpb)};
   $('#f-text').oninput=prev;$('#f-bpb').oninput=prev;$('#f-mode').onchange=prev;prev();
   const orig=$('#f-text').value+'|'+$('#f-name').value;const cb=$('#f-cancel');cb.onclick=()=>{const dirty=($('#f-text').value+'|'+$('#f-name').value)!==orig;if(dirty&&!cb.dataset.arm){cb.dataset.arm=1;cb.textContent='Discard changes?';cb.classList.add('warn');return}editing=null;draftName='';draftText='';render()};
   $('#f-paste').onclick=async()=>{let t='';const api=API();try{t=api&&api.clipboard?await api.clipboard():await navigator.clipboard.readText()}catch(e){}
    if(!t){$('#f-err').textContent='Could not read the clipboard here. Click in the box and press Ctrl+V instead.';return}$('#f-err').textContent='';$('#f-text').value=t;prev()};
   f.onsubmit=e=>{e.preventDefault();const s={id:editing==='new'?'s-'+Date.now():editing,name:$('#f-name').value.trim()||'Untitled song',bpm:Math.max(30,Math.min(260,+$('#f-bpm').value||90)),bpb:Math.max(2,Math.min(12,+$('#f-bpb').value||4)),spb:+$('#f-spb').value,mode:$('#f-mode').value,text:$('#f-text').value};
+   if(gpCur){s.steps=gpCur.steps;s.spb=gpCur.spb;s.gp=gpCur.gp;s.text=''}
    const p=parseSong(s);if(!p.steps.length){$('#f-err').textContent='No tab or chords found. Check that the tab has six lines starting with e| B| G| D| A| E|, or that chords are written like G C Am.';return}
    const i=songs.findIndex(x=>x.id===s.id);if(i>=0)songs[i]=s;else songs.push(s);editing=null;draftText='';save();select(songItem(s))}}
 }
+function addGp(r){if(!r||r.cancelled)return;if(r.error){tab='songs';serr=r.error;render();return}
+ const s={id:'s-'+Date.now(),name:r.title||'Guitar Pro song',bpm:Math.max(30,Math.min(260,r.bpm||100)),bpb:r.bpb||4,spb:r.spb,mode:'even',text:'',steps:r.steps,gp:{path:r.path,track:r.track,tracks:r.tracks}};
+ songs.push(s);save();tab='songs';try{history.replaceState(null,'','#songs')}catch(e){}render();select(songItem(s))}
 const TABS=[['drills','lessons'],['scales','scales'],['songs','songs'],['prog','progress']];
 function goTab(k,focus){tab=k;render();if(k==='scales'&&!(item&&item.cfg))select(scaleItem(scfg));try{const hs=TABS.find(t=>t[0]===k)[1];if(location.hash!=='#'+hs)history.replaceState(null,'','#'+hs)}catch(e){}if(focus)$('#t-'+k).focus()}
 for(const[k]of TABS){const el=$('#t-'+k);el.onclick=()=>goTab(k);el.onkeydown=e=>{const i=TABS.findIndex(t=>t[0]===k);let j=-1;if(e.key==='ArrowRight')j=(i+1)%4;if(e.key==='ArrowLeft')j=(i+3)%4;if(e.key==='Home')j=0;if(e.key==='End')j=3;if(j>=0){e.preventDefault();goTab(TABS[j][0],true)}}}
@@ -751,7 +760,8 @@ window.addEventListener('hashchange',()=>{const t=TABS.find(t=>'#'+t[1]===locati
 window.addEventListener('pywebviewready',async()=>{
  const sv=LS.get('fw-search',null);if(sv&&!sres){sq=sv.sq||'';sres=sv.sres||null}
  let p={};try{p=await API().take_pending()||{}}catch(e){}
- if(p.text){tab='songs';editing='new';draftName=p.title||'';draftText=p.text;try{history.replaceState(null,'','#songs')}catch(e){}render();
+ if(p.gp){render();addGp(p.gp)}
+ else if(p.text){tab='songs';editing='new';draftName=p.title||'';draftText=p.text;try{history.replaceState(null,'','#songs')}catch(e){}render();
   const e=$('#f-err');if(e&&!parseSong({text:p.text,bpb:4,spb:2,mode:'even'}).steps.length)e.textContent='No tab or chords found on that page. Songsterr shows tabs as pictures, so open the song on Ultimate Guitar instead.'}
  else render()});
 
