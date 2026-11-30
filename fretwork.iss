@@ -22,7 +22,8 @@ UninstallDisplayName=Fretwork
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-CloseApplications=yes
+CloseApplications=no
+RestartApplications=no
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
@@ -36,3 +37,22 @@ Name: "{autodesktop}\Fretwork"; Filename: "{app}\Fretwork.exe"; Tasks: desktopic
 
 [Run]
 Filename: "{app}\Fretwork.exe"; Description: "Start Fretwork"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure StopFretwork;
+var R: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM Fretwork.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
+  Sleep(800);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopFretwork;
+  Result := '';
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then StopFretwork;
+end;
