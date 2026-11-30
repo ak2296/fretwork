@@ -501,14 +501,19 @@ const DRILLS=LEVELS.flatMap((L,li)=>L.ex.map(e=>({...e,level:li})));
 function parseSong(sg){
  if(sg.steps&&sg.steps.length)return {steps:sg.steps,chord:false,spb:sg.spb};
  const L=sg.text.replace(/\r/g,'').split('\n'),sys=[];let run=[];
- for(const ln of L){const m=ln.match(/^\s*[A-Ga-g][#b]?\s*[|:](.*)$/);if(m&&/-/.test(m[1])){run.push(m[1]);if(run.length===6){sys.push(run);run=[]}}else run=[]}
+ for(const ln of L){let m=ln.match(/^\s*[A-Ga-g][#b]?\s*[|:](.*)$/);if(!m&&/\|/.test(ln)&&/^[\s|\-0-9hpbrx\/\\~()^.*]{8,}$/.test(ln)&&/-/.test(ln)&&/\d/.test(ln))m=[ln,ln.replace(/^\s*\|/,'')];if(m&&/-/.test(m[1])){run.push(m[1]);if(run.length===6){sys.push(run);run=[]}}else run=[]}
  if(!sys.length){
   const CH=/^([A-G][#b]?(?:maj7|maj9|maj|m7b5|m7|m9|m6|m|7sus4|7|9|11|13|6|5|sus2|sus4|add9|dim7|dim|aug|\+)?(?:\/[A-G][#b]?)?)(?::(\d+))?$/;
   const toksOf=l=>l.replace(/[()|]/g,' ').trim().split(/\s+/).filter(t=>t&&!/^\[.*\]$/.test(t)&&!/^[x×]\d+$/i.test(t)&&t!=='-'&&t!=='%');
   const lines=sg.text.split('\n'),cl=lines.filter(l=>{const t=toksOf(l);return t.length&&t.every(x=>CH.test(x))});
   const toks=(cl.length?cl:lines).flatMap(toksOf);
-  const st=[];let prev=null;for(const t of toks){const m=t.match(CH);if(!m)continue;const k=m[2]?+m[2]:sg.bpb;for(let b=0;b<k;b++)st.push({c:m[1],first:b===0,n:shape(m[1]),p:'d'})}
-  st.forEach((x,i)=>x.bar=i%sg.bpb===0);return {steps:st,chord:true,spb:1};
+  const st=[];let prev=null;const pat=STRUMS[sg.strum]&&sg.strum!=='down'?STRUMS[sg.strum][1]:null;let gb=0;
+  for(const t of toks){const m=t.match(CH);if(!m)continue;const k=m[2]?+m[2]:sg.bpb;
+   for(let b=0;b<k;b++,gb++){
+    if(!pat){st.push({c:m[1],first:b===0,n:shape(m[1]),p:'d',bar:gb%sg.bpb===0});continue}
+    for(let e=0;e<2;e++){const sl=(gb*2+e)%(sg.bpb*2),ch=pat[sl%pat.length];
+     st.push({c:m[1],first:b===0&&e===0,n:ch==='-'?[]:shape(m[1]),p:ch==='-'?undefined:ch==='U'?'u':'d',bar:sl===0})}}}
+  return {steps:st,chord:true,spb:pat?2:1};
  }
  const st=[];let pend=true,k=0;
  for(const S of sys){
@@ -527,6 +532,7 @@ function parseSong(sg){
  if(sg.mode==='dash')st.forEach((x,i)=>{if(x.n.length)x.p=i%2?'u':'d'});
  return {steps:st,chord:false,spb:sg.spb};
 }
+const STRUMS={down:['One downstroke per beat','D'],eighths:['Eighths, down-up','DUDUDUDU'],folk:['Folk/pop: D DU UDU','D-DU-UDU'],rock:['Rock: driving eighths','DDDDDDDD'],offbeat:['Offbeat (reggae)','-U-U-U-U'],ballad:['Ballad: D D-U','D--UD-U-']};
 const SAMPLES=[
  {id:'s-ode',sample:true,name:'Ode to Joy (Beethoven)',bpm:100,bpb:4,spb:1,mode:'even',text:['e|-0-0-1-3-|-3-1-0---|-------0-|-0-------|-0-0-1-3-|-3-1-0---|-------0-|---------|','B|---------|-------3-|-1-1-3---|---3-3---|---------|-------3-|-1-1-3---|-3-1-1---|','G|---------|---------|---------|---------|---------|---------|---------|---------|','D|---------|---------|---------|---------|---------|---------|---------|---------|','A|---------|---------|---------|---------|---------|---------|---------|---------|','E|---------|---------|---------|---------|---------|---------|---------|---------|'].join('\n')},
  {id:'s-grace',sample:true,name:'Amazing Grace (traditional) chords',bpm:90,bpb:3,spb:1,mode:'even',text:'G | G | C | G | G | G | D | D |\nG | G | C | G | G | D | G | G'}
@@ -541,7 +547,7 @@ async function doSearch(q){sq=q.trim();if(!sq){serr='Type a song or artist first
  const api=window.pywebview&&window.pywebview.api;
  if(!api||!api.search){serr='desktop'}else{try{const j=await api.search(sq);sres=j.results||[];serr=j.error||''}catch(e){serr='Search failed. Check your internet connection.'}}
  sbusy=false;render()}
-const songItem=sg=>{const p=parseSong(sg);return {id:sg.id,name:sg.name,spb:p.spb,bpb:sg.bpb,steps:p.steps,chord:p.chord,start:Math.max(30,Math.round(sg.bpm*.6)),target:sg.bpm,tip:p.chord?'Strum on every beat and change shape on beat 1. Look at the next chord name before you need it.':'Loop it slowly until every note is clean, then let auto speed-up carry it to full tempo ('+sg.bpm+' bpm).'}};
+const songItem=sg=>{const p=parseSong(sg);return {id:sg.id,name:sg.name,spb:p.spb,bpb:sg.bpb,steps:p.steps,chord:p.chord,start:Math.max(30,Math.round(sg.bpm*.6)),target:sg.bpm,tip:p.chord?(p.spb>1?'Follow the arrows: down and up strokes. A dashed line is a beat you skip. Look at the next chord name before you need it.':'Strum on every beat and change shape on beat 1. Look at the next chord name before you need it.'):'Loop it slowly until every note is clean, then let auto speed-up carry it to full tempo ('+sg.bpm+' bpm).'}};
 const drillItem=d=>{const st=bars(d.build(),d.spb,d.bpb);return {...d,steps:st}};
 const save=()=>{LS.set('fw-songs',songs);LS.set('fw-prog',prog);LS.set('fw-mins',mins)};
 
@@ -683,7 +689,7 @@ function scaleForm(){const c=scfg,sc=SCALES[c.sc],np=posCount(c.sc),o=(v,l,s)=>`
  <li>Do the same shape in a new key: every shape moves; only the starting fret changes.</li>
  <li>For modes, play each one over its root note and listen for the note that makes it different.</li></ol>`}
 function chordSummary(p,bpb){if(!p.steps.length)return 'Nothing recognised yet. Paste a tab (six lines starting e| B| G| D| A| E|) or a chord sheet.';
- if(p.chord){const u=[...new Set(p.steps.map(s=>s.c))],miss=u.filter(c=>!shape(c));return `Found chords: ${u.slice(0,14).join(' ')}${u.length>14?' …':''} (${Math.ceil(p.steps.length/bpb)} bars).${miss.length?' No shape yet for '+miss.join(', ')+'; those get a click only.':''}`}
+ if(p.chord){const u=[...new Set(p.steps.map(s=>s.c))],miss=u.filter(c=>!shape(c));return `Found chords: ${u.slice(0,14).join(' ')}${u.length>14?' …':''} (${Math.ceil(p.steps.length/(bpb*(p.spb||1)))} bars).${miss.length?' No shape yet for '+miss.join(', ')+'; those get a click only.':''}`}
  return `Found tab: ${p.steps.filter(s=>s.n.length).length} notes.`}
 function render(){
  for(const[k,b]of[['drills','#t-drills'],['scales','#t-scales'],['songs','#t-songs'],['prog','#t-prog']]){const el=$(b);el.setAttribute('aria-selected',tab===k);el.tabIndex=tab===k?0:-1;el.setAttribute('aria-controls','pane');if(tab===k)$('#pane').setAttribute('aria-labelledby',el.id)}
@@ -697,7 +703,7 @@ function render(){
    h=`<form class="form" id="sf"><h3 style="margin-top:0">${editing==='new'?'Add a song':'Edit song'}</h3>
    <div class="row"${s.steps?' hidden':''}><button type="button" id="f-paste"><svg aria-hidden="true" class="ic"><use href="#i-paste"/></svg>Paste from clipboard</button></div>
    <label><span>Name <span aria-hidden="true" style="color:var(--acc)">*</span></span><input type="text" id="f-name" autocomplete="off" value="${esc(s.name)}" required></label>
-   <div class="two"><label>Full tempo<input type="number" id="f-bpm" min="30" max="260" value="${s.bpm}"></label><label>Beats/bar<input type="number" id="f-bpb" min="2" max="12" value="${s.bpb}"></label><label>Notes/beat<select id="f-spb">${[1,2,3,4].map(n=>`<option${n===s.spb?' selected':''}>${n}</option>`).join('')}</select></label></div>
+   <div class="two"><label>Strumming<select id="f-strum">${Object.entries(STRUMS).map(([k,v])=>`<option value="${k}"${(s.strum||(editing==='new'?'folk':'down'))===k?' selected':''}>${v[0]}</option>`).join('')}</select></label><label>Full tempo<input type="number" id="f-bpm" min="30" max="260" value="${s.bpm}"></label><label>Beats/bar<input type="number" id="f-bpb" min="2" max="12" value="${s.bpb}"></label><label>Notes/beat<select id="f-spb">${[1,2,3,4].map(n=>`<option${n===s.spb?' selected':''}>${n}</option>`).join('')}</select></label></div>
    <label>Timing for tab<select id="f-mode"><option value="even"${s.mode==='even'?' selected':''}>Even: every note gets one slot</option><option value="dash"${s.mode==='dash'?' selected':''}>Follow dashes: each column is one slot</option></select></label>
    ${s.steps?`<label>Guitar Pro track<select id="f-trk">${s.gp.tracks.map(t=>`<option value="${t.i}"${t.i===s.gp.track?' selected':''}>${esc(t.name)} (${t.notes} notes)</option>`).join('')}</select></label><p class="hint">Imported from a Guitar Pro file: notes, rhythm and bars are exact. Pick the track you want to practise.</p>`:''}<label${s.steps?' hidden':''}>Tab or chords<textarea id="f-text" aria-describedby="f-prev f-err" spellcheck="false" placeholder="Paste a tab or chord sheet here. Lyrics, headings and other text on the page are ignored.">${esc(s.text)}</textarea></label>
    <p class="hint" id="f-prev"></p>
@@ -743,12 +749,12 @@ function render(){
  const f=$('#sf');if(f){
   let gpCur=null;if(editing!=='new'){const sx=songs.find(x=>x.id===editing);if(sx&&sx.steps)gpCur={steps:sx.steps,spb:sx.spb,gp:sx.gp}}
   const trk=$('#f-trk');if(trk)trk.onchange=async()=>{let r;try{r=await API().gp_convert(gpCur.gp.path,+trk.value)}catch(x){r={error:'Could not read the file again. It may have moved.'}}if(r.error){$('#f-err').textContent=r.error;return}gpCur={steps:r.steps,spb:r.spb,gp:{...gpCur.gp,track:r.track}};$('#f-err').textContent='';$('#f-prev').textContent=r.notes+' notes in this track.'};
-  const prev=()=>{if(gpCur){$('#f-prev').textContent=gpCur.steps.filter(x=>x.n.length).length+' note positions.';return}const s={text:$('#f-text').value,bpb:+$('#f-bpb').value||4,spb:+$('#f-spb').value,mode:$('#f-mode').value};$('#f-prev').textContent=chordSummary(parseSong(s),s.bpb)};
-  $('#f-text').oninput=prev;$('#f-bpb').oninput=prev;$('#f-mode').onchange=prev;prev();
+  const prev=()=>{if(gpCur){$('#f-prev').textContent=gpCur.steps.filter(x=>x.n.length).length+' note positions.';return}const s={text:$('#f-text').value,bpb:+$('#f-bpb').value||4,spb:+$('#f-spb').value,mode:$('#f-mode').value,strum:$('#f-strum').value};$('#f-prev').textContent=chordSummary(parseSong(s),s.bpb)};
+  $('#f-text').oninput=prev;$('#f-bpb').oninput=prev;$('#f-mode').onchange=prev;$('#f-strum').onchange=prev;prev();
   const orig=$('#f-text').value+'|'+$('#f-name').value;const cb=$('#f-cancel');cb.onclick=()=>{const dirty=($('#f-text').value+'|'+$('#f-name').value)!==orig;if(dirty&&!cb.dataset.arm){cb.dataset.arm=1;cb.textContent='Discard changes?';cb.classList.add('warn');return}editing=null;draftName='';draftText='';render()};
   $('#f-paste').onclick=async()=>{let t='';const api=API();try{t=api&&api.clipboard?await api.clipboard():await navigator.clipboard.readText()}catch(e){}
    if(!t){$('#f-err').textContent='Could not read the clipboard here. Click in the box and press Ctrl+V instead.';return}$('#f-err').textContent='';$('#f-text').value=t;prev()};
-  f.onsubmit=e=>{e.preventDefault();const s={id:editing==='new'?'s-'+Date.now():editing,name:$('#f-name').value.trim()||'Untitled song',bpm:Math.max(30,Math.min(260,+$('#f-bpm').value||90)),bpb:Math.max(2,Math.min(12,+$('#f-bpb').value||4)),spb:+$('#f-spb').value,mode:$('#f-mode').value,text:$('#f-text').value};
+  f.onsubmit=e=>{e.preventDefault();const s={id:editing==='new'?'s-'+Date.now():editing,name:$('#f-name').value.trim()||'Untitled song',bpm:Math.max(30,Math.min(260,+$('#f-bpm').value||90)),bpb:Math.max(2,Math.min(12,+$('#f-bpb').value||4)),spb:+$('#f-spb').value,mode:$('#f-mode').value,strum:$('#f-strum').value,text:$('#f-text').value};
    if(gpCur){s.steps=gpCur.steps;s.spb=gpCur.spb;s.gp=gpCur.gp;s.text=''}
    const p=parseSong(s);if(!p.steps.length){$('#f-err').textContent='No tab or chords found. Check that the tab has six lines starting with e| B| G| D| A| E|, or that chords are written like G C Am.';return}
    const i=songs.findIndex(x=>x.id===s.id);if(i>=0)songs[i]=s;else songs.push(s);editing=null;draftText='';save();select(songItem(s))}}
@@ -765,7 +771,7 @@ window.addEventListener('pywebviewready',async()=>{
  let p={};try{p=await API().take_pending()||{}}catch(e){}
  if(p.gp){render();addGp(p.gp)}
  else if(p.text){tab='songs';editing='new';draftName=p.title||'';draftText=p.text;try{history.replaceState(null,'','#songs')}catch(e){}render();
-  const e=$('#f-err');if(e&&!parseSong({text:p.text,bpb:4,spb:2,mode:'even'}).steps.length)e.textContent='No tab or chords found on that page. Songsterr shows tabs as pictures, so open the song on Ultimate Guitar instead.'}
+  const e=$('#f-err'),q=parseSong({text:p.text,bpb:4,spb:2,mode:'even'});if(e&&!q.steps.length)e.textContent='No tab or chords found on that page. Songsterr shows tabs as pictures, so open the song on Ultimate Guitar instead.';else if(e&&q.chord)e.textContent='Only chords were found, no tab with notes. This page is a chord sheet, so it plays as a strumming pattern (choose one above). For exact notes, go back, open a version marked Tab, or import a Guitar Pro file.'}
  else render()});
 
 /* ---------- boot ---------- */
