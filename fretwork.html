@@ -57,7 +57,7 @@ h1,h2,h3{font-family:"Bebas Neue","Source Sans 3",sans-serif;font-weight:400;let
 .stage{background:var(--stage);color:#f1e9dc;border-radius:16px;overflow:hidden;box-shadow:var(--shadow);border:1px solid #2a2420}
 .stage-top{display:flex;align-items:center;justify-content:space-between;padding:10px 16px 0;color:#a8998a;font-size:14px}
 .light{width:14px;height:14px;border-radius:50%;background:var(--acc);opacity:.15;box-shadow:0 0 0 3px #ffffff0d}
-.fig{position:relative}.fig>svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.fig{position:relative}.fig>svg{position:absolute;inset:0;width:100%;height:100%;display:block}.fig.fb{overflow-x:auto;overflow-y:hidden}.fig.fb>svg{right:auto}
 .run{height:236px}.fb{height:128px;border-top:1px solid #ffffff12}
 #run text,#fb text{font-family:"Source Sans 3",sans-serif}
 #run .st.now circle{fill:#ff4b2b}#run .st.now text.f{fill:#1a0702}#run .st.now .strum{stroke:#ff4b2b;opacity:1}#run .st.now text.pk{fill:#ff4b2b}
@@ -577,11 +577,12 @@ function drawRun(){
 }
 function place(p){if(track&&G)track.setAttribute('transform',`translate(${G.P-p*G.cw},0)`)}
 function drawFB(){
- const W=fb.clientWidth,H=fb.clientHeight;if(!W)return;
+ const P=fb.parentNode,avail=P.clientWidth,H=fb.clientHeight;if(!avail)return;let W=avail;
+ if(!P.hasAttribute('tabindex')){P.tabIndex=0;P.setAttribute('role','group');P.setAttribute('aria-label','Fretboard, scroll sideways to see higher frets')}
  let FN=15,f0=0;const fs=item?[...item.steps.flatMap(s=>(s.n||[]).concat(item.chord&&s.c&&shape(s.c)||[]).map(n=>n[1])),...(item.map||[]).map(x=>x[1])].filter(f=>f>=0):[];
- if(fs.length)FN=Math.min(22,Math.max(15,Math.max(...fs)+1));
- if(W<560&&fs.length){const lo=Math.min(...fs),hi=Math.max(...fs);const span=Math.max(7,hi-lo+2);f0=lo<=2?0:Math.max(0,lo-1);FN=Math.min(22,f0+span);if(f0===0)FN=Math.max(FN,Math.min(9,FN))}
- const L=48,R=10,T=16,B=H-30,fw=(W-L-R)/(FN-f0),sg=(B-T)/5;F={L,fw,T,sg,FN,f0};
+ if(fs.length)FN=Math.min(24,Math.max(15,Math.max(...fs)+1));
+ if(W<560&&fs.length){const lo=Math.min(...fs),hi=Math.max(...fs);const span=Math.max(7,hi-lo+2);f0=lo<=2?0:Math.max(0,lo-1);FN=Math.min(24,f0+span);if(f0===0)FN=Math.max(FN,Math.min(9,FN))}
+ const L=48,R=10,T=16,B=H-30;W=Math.max(avail,L+R+(FN-f0)*34);fb.style.width=W+'px';const fw=(W-L-R)/(FN-f0),sg=(B-T)/5;F={L,fw,T,sg,FN,f0};
  let h=`<rect x="${L}" y="${T-9}" width="${W-L-R}" height="${B-T+18}" rx="3" fill="#261b16"/>${f0===0?`<rect x="${L-5}" y="${T-9}" width="6" height="${B-T+18}" fill="#f1e9dc"/>`:''}`;
  for(let f=f0+1;f<=FN;f++)h+=`<line x1="${L+(f-f0)*fw}" x2="${L+(f-f0)*fw}" y1="${T-9}" y2="${B+9}" stroke="#b9b2a8" stroke-width="2"/>`;
  for(const f of[3,5,7,9,15,17,19,21].filter(f=>f<=FN&&f>f0))h+=`<circle cx="${L+(f-f0-.5)*fw}" cy="${(T+B)/2}" r="5" fill="#f1e9dc" opacity=".5"/>`;
@@ -605,6 +606,8 @@ function dots(i){
  const cn=held(st);if(nx&&nx.n)draw(nx.n,false);if(cn)draw(cn,true);
  if(item.chord&&!cn)h+=`<text x="${F.L+8}" y="${F.T+F.sg*2.6}" font-size="14" fill="#f1e9dc">${esc(st.c)}: shape not in the library, strum it your way</text>`;
  g.innerHTML=h;
+ const P=fb.parentNode,xs=(cn||[]).filter(n=>n[1]>0&&n[1]<=F.FN).map(n=>fx(n[1]));
+ if(xs.length&&P.scrollWidth>P.clientWidth){const lo=Math.min(...xs)-30,hi=Math.max(...xs)+30;if(lo<P.scrollLeft)P.scrollLeft=Math.max(0,lo-40);else if(hi>P.scrollLeft+P.clientWidth)P.scrollLeft=hi-P.clientWidth+40}
 }
 function mark(i){if(i===curStep)return;const o=run.querySelector('#s'+curStep);if(o)o.classList.remove('now');const n=run.querySelector('#s'+i);if(n)n.classList.add('now');curStep=i;dots(i)}
 const roR=new ResizeObserver(()=>drawRun());roR.observe(run);
