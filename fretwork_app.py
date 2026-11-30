@@ -88,7 +88,7 @@ BAR_JS = r"""
  window.__fwBar=1;window.__fwCmd=null;
  var h=document.createElement('div');h.id='fw-bar';
  var s=h.attachShadow({mode:'open'});
- s.innerHTML='<style>:host{all:initial}.b{position:fixed;top:0;left:0;right:0;height:44px;z-index:2147483647;display:flex;gap:8px;align-items:center;padding:0 12px;background:#14161a;color:#f2efe9;font:600 14px system-ui,sans-serif;border-bottom:2px solid #e8a33d;box-sizing:border-box}button{font:inherit;cursor:pointer;border:1px solid #4a4e57;background:#23262c;color:inherit;border-radius:6px;padding:6px 12px;min-height:32px}button:hover{border-color:#e8a33d}button.p{background:#e8a33d;color:#111;border-color:#e8a33d}.t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;opacity:.85}</style><div class="b"><button id="bk">\u2190 Back to Fretwork</button><button id="pb" title="Previous page">\u25C0</button><span class="t" id="t">Open the tab or chord page you want, then press Import.</span><button id="gp">Guitar Pro file\u2026</button><button class="p" id="im">Import this tab</button></div>';
+ s.innerHTML='<style>:host{all:initial}.b{position:fixed;top:0;left:0;right:0;height:44px;z-index:2147483647;display:flex;gap:8px;align-items:center;padding:0 12px;background:#14161a;color:#f2efe9;font:600 14px system-ui,sans-serif;border-bottom:2px solid #e8a33d;box-sizing:border-box}button{font:inherit;cursor:pointer;border:1px solid #4a4e57;background:#23262c;color:inherit;border-radius:6px;padding:6px 12px;min-height:32px}button:hover{border-color:#e8a33d}button.p{background:#e8a33d;color:#111;border-color:#e8a33d}.t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;opacity:.85}</style><div class="b"><button id="bk">\u2190 Back to Fretwork</button><button id="pb" title="Go back one page on this website">Previous page</button><span class="t" id="t">Open the tab or chord page you want, then press Import.</span><button id="gp" title="Choose a downloaded Guitar Pro file">Open Guitar Pro file\u2026</button><button id="im" class="p">Import this tab</button></div>';
  s.getElementById('bk').onclick=function(){window.__fwCmd='back'};
  s.getElementById('pb').onclick=function(){history.back()};
  s.getElementById('gp').onclick=function(){window.__fwCmd='gp'};
@@ -98,6 +98,15 @@ BAR_JS = r"""
  document.documentElement.style.setProperty('margin-top','44px','important');
 })();
 """
+
+
+def _log(msg):
+    try:
+        import time as _t
+        with open(os.path.join(data_dir(), "fretwork.log"), "a", encoding="utf-8") as f:
+            f.write(_t.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+    except Exception:
+        pass
 
 
 class Api:
@@ -161,7 +170,44 @@ class Api:
         self._mode = "app"
         self._win.load_url(self._app_url(frag))
 
+    def _do_import_songsterr(self):
+        import songsterr_import
+        try:
+            raw = self._win.evaluate_js("(document.getElementById('state')||{}).textContent||''") or ""
+            meta = songsterr_import.parse_state(raw)
+            r = songsterr_import.convert(meta, None)
+        except Exception as e:
+            import traceback
+            _log("songsterr import failed: " + traceback.format_exc())
+            r = {"error": f"Could not read the tab from Songsterr ({e}). Try again, or use a Guitar Pro file."}
+        if r.get("error"):
+            try:
+                self._win.evaluate_js("window.__fwMsg&&window.__fwMsg(" + json.dumps(r["error"]) + ")")
+            except Exception:
+                pass
+            return
+        r["ss"] = meta
+        self._pending = {"gp": r}
+        self._go_app("#songs")
+
+    def ss_convert(self, meta, part_id=None):
+        """Switch to another Songsterr track of an already imported song."""
+        import songsterr_import
+        try:
+            r = songsterr_import.convert(meta, part_id)
+        except Exception as e:
+            _log("songsterr track failed: " + str(e))
+            return {"error": f"Could not load that track ({e})."}
+        r["ss"] = meta
+        return r
+
     def _do_import(self):
+        try:
+            url = self._win.get_current_url() or ""
+        except Exception:
+            url = ""
+        if "songsterr.com" in url:
+            return self._do_import_songsterr()
         try:
             text = self._win.evaluate_js("document.body ? document.body.innerText : ''") or ""
             title = self._win.evaluate_js("document.title") or ""
@@ -213,6 +259,8 @@ class Api:
             import gp_import
             r = gp_import.convert(path, track)
         except Exception as e:
+            import traceback
+            _log("guitar pro import failed: " + traceback.format_exc())
             ext = os.path.splitext(str(path))[1].lower()
             hint = " Newer .gp and .gpx files are not supported yet; download the .gp5 version if the site has one." if ext in (".gp", ".gpx") else ""
             return {"error": f"Could not read that file ({e}).{hint}"}

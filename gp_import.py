@@ -34,39 +34,11 @@ def _pick(tracks):
     return max(pool, key=lambda t: t["notes"])["i"]
 
 
-def convert(path, track=None):
-    import guitarpro
-    song = guitarpro.parse(path)
-    tracks = _guitar_tracks(song)
-    if not tracks:
-        return {"error": "No guitar track with six strings found in that file."}
-    if track is None or track not in [t["i"] for t in tracks]:
-        track = _pick(tracks)
-    tr = song.tracks[track]
-    tuning = [s.value for s in sorted(tr.strings, key=lambda s: s.number)][:6]
-    off = [tuning[k] - STD[k] for k in range(6)]
-
-    bars = []  # per bar: (ticks, [(offset, [(string_idx, fret, sound)])])
-    for m in tr.measures:
-        h = m.header
-        ticks = h.timeSignature.numerator * (4 * TICKS_QUARTER // h.timeSignature.denominator.value)
-        ev = {}
-        for v in m.voices:
-            for b in v.beats:
-                notes = []
-                for n in b.notes:
-                    if n.type in (guitarpro.NoteType.tie, guitarpro.NoteType.rest):
-                        continue
-                    if n.string > 6:
-                        continue
-                    s = n.string - 1
-                    fret = -1 if n.type == guitarpro.NoteType.dead else int(n.value)
-                    sound = fret + off[s] if fret >= 0 and off[s] != 0 and fret + off[s] >= 0 else None
-                    notes.append((s, fret, sound))
-                if notes:
-                    ev.setdefault(int(b.start - h.start), []).extend(notes)
-        bars.append((ticks, ev))
-
+def build_steps(bars):
+    """bars: list of (ticks_in_bar, {offset_ticks: [(string_idx, fret, sound_or_None)]}).
+    Returns (steps, spb, first_bar_ticks, note_positions)."""
+    while bars and not bars[0][1]:  # drop silent bars at the start
+        bars = bars[1:]
     slot = TICKS_QUARTER
     for ticks, ev in bars:
         slot = math.gcd(slot, ticks)
@@ -106,6 +78,43 @@ def convert(path, track=None):
     while steps and not steps[-1]["n"]:
         steps.pop()
     nn = sum(1 for s in steps if s["n"])
+    return steps, spb, first, nn
+
+
+def convert(path, track=None):
+    import guitarpro
+    song = guitarpro.parse(path)
+    tracks = _guitar_tracks(song)
+    if not tracks:
+        return {"error": "No guitar track with six strings found in that file."}
+    if track is None or track not in [t["i"] for t in tracks]:
+        track = _pick(tracks)
+    tr = song.tracks[track]
+    tuning = [s.value for s in sorted(tr.strings, key=lambda s: s.number)][:6]
+    off = [tuning[k] - STD[k] for k in range(6)]
+
+    bars = []  # per bar: (ticks, [(offset, [(string_idx, fret, sound)])])
+    for m in tr.measures:
+        h = m.header
+        ticks = h.timeSignature.numerator * (4 * TICKS_QUARTER // h.timeSignature.denominator.value)
+        ev = {}
+        for v in m.voices:
+            for b in v.beats:
+                notes = []
+                for n in b.notes:
+                    if n.type in (guitarpro.NoteType.tie, guitarpro.NoteType.rest):
+                        continue
+                    if n.string > 6:
+                        continue
+                    s = n.string - 1
+                    fret = -1 if n.type == guitarpro.NoteType.dead else int(n.value)
+                    sound = fret + off[s] if fret >= 0 and off[s] != 0 and fret + off[s] >= 0 else None
+                    notes.append((s, fret, sound))
+                if notes:
+                    ev.setdefault(int(b.start - h.start), []).extend(notes)
+        bars.append((ticks, ev))
+
+    steps, spb, first, nn = build_steps(bars)
     if not nn:
         return {"error": "That track has no notes. Pick another track."}
     title = " - ".join(x for x in [(song.artist or "").strip(), (song.title or "").strip()] if x)
