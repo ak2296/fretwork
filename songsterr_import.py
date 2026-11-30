@@ -7,7 +7,7 @@ import json
 import re
 import urllib.request
 
-from gp_import import STD, TICKS_QUARTER, build_steps
+from gp_import import STD, TICKS_QUARTER, Tup, build_steps, tech_clean
 
 CDN = ("https://dqsljvtekg760.cloudfront.net", "https://d3d3l6a6rcgkaf.cloudfront.net")
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
@@ -129,6 +129,52 @@ def _expand(measures):
     return order
 
 
+def _techs(n, b, legato, s):
+    """Playing techniques of one Songsterr note (bend, hammer/pull, slide, vibrato, palm mute, ...)."""
+    t = {}
+    try:
+        bd = n.get("bend") or {}
+        pts = bd.get("points") or []
+        if pts:
+            top = max(max(p.get("position", 0) for p in pts), 1)
+            top = 60 if top <= 60 else top
+            t["b"] = [[round(p.get("position", 0) / top, 3), round(p.get("tone", 0) / 50.0, 2)] for p in pts]
+        if legato.pop(s, False):
+            t["l"] = 1
+        if n.get("hp"):
+            legato[s] = True
+        sl = (n.get("slide") or "").lower()
+        if sl == "shift":
+            t["sl"] = "s"
+        elif sl == "legato":
+            t["sl"] = "l"
+            legato[s] = True
+        elif sl in ("out_down", "downwards"):
+            t["so"] = "d"
+        elif sl == "out_up":
+            t["so"] = "u"
+        elif sl in ("into_from_below", "below"):
+            t["si"] = "b"
+        elif sl == "into_from_above":
+            t["si"] = "a"
+        if n.get("vibrato") or n.get("wideVibrato") or b.get("vibrato") or b.get("wideVibrato"):
+            t["v"] = 2 if (n.get("wideVibrato") or b.get("wideVibrato")) else 1
+        if b.get("palmMute"):
+            t["pm"] = 1
+        if n.get("ghost"):
+            t["gh"] = 1
+        h = (n.get("harmonic") or "").lower()
+        if h:
+            t["hm"] = {"natural": "n", "artificial": "a", "pinch": "p", "tap": "t", "tapped": "t"}.get(h, "a")
+            if n.get("harmonicFret") is not None:
+                t["hf"] = n.get("harmonicFret")
+        if n.get("tapped") or n.get("tap"):
+            t["tp"] = 1
+    except Exception:
+        pass
+    return tech_clean(t)
+
+
 def convert_part(rev, tuning=None):
     tuning = (rev.get("tuning") or tuning or STD)[:6]
     off = [tuning[k] - STD[k] if k < len(tuning) else 0 for k in range(6)]
@@ -139,18 +185,22 @@ def convert_part(rev, tuning=None):
             sig = m["signature"]
         sigs.append(sig)
     last = {}
+    legato = {}
     bars = []
     for idx in _expand(ms):
         m, sg = ms[idx], sigs[idx]
         ticks = int(round(WHOLE * sg[0] / sg[1]))
         ev = {}
+        tup = Tup()
         for v in m.get("voices") or []:
             pos = 0.0
+            tup.cur = None
             for b in v.get("beats") or []:
                 if b.get("graceNote"):
                     continue
                 notes = []
                 bt = _beat_ticks(b)
+                tup.beat(int(round(pos)), bt, b.get("tuplet"))
                 for n in b.get("notes") or []:
                     if n.get("rest") or b.get("rest") or "string" not in n:
                         continue
@@ -165,13 +215,13 @@ def convert_part(rev, tuning=None):
                         continue
                     fret = -1 if n.get("dead") else int(n["fret"])
                     snd = fret + off[s] if fret >= 0 and off[s] and fret + off[s] >= 0 else None
-                    note = [s, fret, snd, bt]
+                    note = [s, fret, snd, bt, _techs(n, b, legato, s)]
                     last[s] = note
                     notes.append(note)
                 if notes:
                     ev.setdefault(int(round(pos)), []).extend(notes)
                 pos += bt
-        bars.append((ticks, ev))
+        bars.append((ticks, ev, tup.out()))
     tempo = ((rev.get("automations") or {}).get("tempo") or [{}])[0].get("bpm") or 100
     steps, spb, first, nn = build_steps(bars)
     if not nn:

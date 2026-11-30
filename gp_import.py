@@ -8,6 +8,30 @@ STD = [64, 59, 55, 50, 45, 40]  # MIDI of strings 1..6 (high e to low E), standa
 TICKS_QUARTER = 960
 
 
+class Tup:
+    """Collects tuplet groups (start, end, n) inside one bar while beats are read in order."""
+
+    def __init__(self):
+        self.groups, self.cur = [], None
+
+    def beat(self, pos, dur, n):
+        if n and n > 1:
+            if self.cur is None or self.cur[3] >= n:
+                self.cur = [pos, pos + dur, n, 0]
+                self.groups.append(self.cur)
+            self.cur[1] = pos + dur
+            self.cur[3] += 1
+        else:
+            self.cur = None
+
+    def out(self):
+        return [(g[0], g[1], g[2]) for g in self.groups]
+
+
+def tech_clean(t):
+    return {k: v for k, v in t.items() if v}
+
+
 def _guitar_tracks(song):
     out = []
     for i, t in enumerate(song.tracks):
@@ -40,22 +64,20 @@ def build_steps(bars):
     while bars and not bars[0][1]:  # drop silent bars at the start
         bars = bars[1:]
     slot = TICKS_QUARTER
-    for ticks, ev in bars:
-        slot = math.gcd(slot, ticks)
-        for o in ev:
+    for b in bars:
+        slot = math.gcd(slot, int(b[0]))
+        for o in b[1]:
             slot = math.gcd(slot, o) if o else slot
     slot = math.gcd(slot, TICKS_QUARTER)
-    if slot < 120:
+    if slot < 80:  # too fine to show; 80 and up keeps triplets and sixteenths exact
         slot = 120
-    while TICKS_QUARTER % slot:
-        slot = math.gcd(slot, TICKS_QUARTER)
-        if slot < 120:
-            slot = 120
-            break
     spb = TICKS_QUARTER // slot
 
     steps, k = [], 0
-    for ticks, ev in bars:
+    for b in bars:
+        ticks, ev = b[0], b[1]
+        groups = b[2] if len(b) > 2 else []
+        base = len(steps)
         n_slots = max(1, round(ticks / slot))
         snap = {}
         for o, ns in ev.items():
@@ -73,7 +95,8 @@ def build_steps(bars):
                 if s in seen:
                     continue
                 seen.add(s)
-                row.append([s, f, snd] if snd is not None else [s, f])
+                tech = note[4] if len(note) > 4 and note[4] else None
+                row.append([s, f, snd, tech] if tech else ([s, f, snd] if snd is not None else [s, f]))
                 if len(note) > 3 and note[3]:
                     hold = max(hold, round(note[3] / slot))
             st = {"n": row, "bar": j == 0}
@@ -82,11 +105,58 @@ def build_steps(bars):
                 if hold > 1:
                     st["len"] = int(hold)
             steps.append(st)
+        for g0, g1, gn in groups:  # triplet / tuplet brackets
+            a = min(n_slots - 1, max(0, round(g0 / slot)))
+            z = min(n_slots - 1, max(a, round(g1 / slot) - 1))
+            if any(steps[base + k]["n"] for k in range(a, z + 1)):
+                steps[base + a]["tu"] = [int(gn), z - a + 1]
     first = bars[0][0] if bars else 4 * TICKS_QUARTER
     while steps and not steps[-1]["n"]:
         steps.pop()
     nn = sum(1 for s in steps if s["n"])
     return steps, spb, first, nn
+
+
+def _techs(n, b, fret, legato, s, gp):
+    """Playing techniques of one note as a small dict (see the runner for the symbols)."""
+    e, t = n.effect, {}
+    try:
+        if e.bend and e.bend.points:
+            t["b"] = [[round(p.position / 12.0, 3), p.value / 2.0] for p in e.bend.points]  # semitones
+        if legato.pop(s, False):
+            t["l"] = 1
+        if e.hammer:
+            legato[s] = True
+        for sl in e.slides or []:
+            nm = sl.name
+            if nm == "shiftSlideTo":
+                t["sl"] = "s"
+            elif nm == "legatoSlideTo":
+                t["sl"] = "l"
+                legato[s] = True
+            elif nm == "outDownwards":
+                t["so"] = "d"
+            elif nm == "outUpwards":
+                t["so"] = "u"
+            elif nm == "intoFromBelow":
+                t["si"] = "b"
+            elif nm == "intoFromAbove":
+                t["si"] = "a"
+        if e.vibrato or b.effect.vibrato:
+            t["v"] = 1
+        if e.palmMute:
+            t["pm"] = 1
+        if e.ghostNote:
+            t["gh"] = 1
+        if e.harmonic:
+            k = type(e.harmonic).__name__
+            t["hm"] = {"NaturalHarmonic": "n", "ArtificialHarmonic": "a", "PinchHarmonic": "p",
+                       "TappedHarmonic": "t", "SemiHarmonic": "a"}.get(k, "a")
+        if b.effect.slapEffect.name == "tapping":
+            t["tp"] = 1
+    except Exception:
+        pass
+    return tech_clean(t)
 
 
 def convert(path, track=None):
@@ -102,17 +172,23 @@ def convert(path, track=None):
     off = [tuning[k] - STD[k] for k in range(6)]
 
     last = {}
-    bars = []  # per bar: (ticks, [(offset, [(string_idx, fret, sound)])])
+    legato = {}  # strings whose next note is joined (hammer-on, pull-off or legato slide)
+    bars = []  # per bar: (ticks, {offset: [notes]}, tuplet groups)
     for m in tr.measures:
         h = m.header
         ticks = h.timeSignature.numerator * (4 * TICKS_QUARTER // h.timeSignature.denominator.value)
         ev = {}
+        tup = Tup()
         for v in m.voices:
             for b in v.beats:
                 try:
                     bt = int(b.duration.time)
                 except Exception:
                     bt = TICKS_QUARTER
+                try:
+                    tup.beat(int(b.start - h.start), bt, b.duration.tuplet.enters)
+                except Exception:
+                    pass
                 notes = []
                 for n in b.notes:
                     if n.type == guitarpro.NoteType.rest or n.string > 6:
@@ -124,12 +200,13 @@ def convert(path, track=None):
                         continue
                     fret = -1 if n.type == guitarpro.NoteType.dead else int(n.value)
                     sound = fret + off[s] if fret >= 0 and off[s] != 0 and fret + off[s] >= 0 else None
-                    note = [s, fret, sound, bt]
+                    note = [s, fret, sound, bt, _techs(n, b, fret, legato, s, guitarpro)]
                     last[s] = note
                     notes.append(note)
                 if notes:
                     ev.setdefault(int(b.start - h.start), []).extend(notes)
-        bars.append((ticks, ev))
+            tup.cur = None
+        bars.append((ticks, ev, tup.out()))
 
     steps, spb, first, nn = build_steps(bars)
     if not nn:

@@ -5,7 +5,7 @@ import re
 import xml.etree.ElementTree as ET
 import zipfile
 
-from gp_import import STD, TICKS_QUARTER, build_steps
+from gp_import import STD, TICKS_QUARTER, Tup, build_steps, tech_clean
 from songsterr_import import _expand
 
 WHOLE = 4 * TICKS_QUARTER
@@ -26,6 +26,79 @@ def _prop(el, name):
         if p.get("name") == name:
             return p
     return None
+
+
+def _flt(n, name):
+    p = _prop(n, name)
+    if p is None:
+        return None
+    f = p.find("Float")
+    try:
+        return float(f.text) if f is not None and f.text else None
+    except ValueError:
+        return None
+
+
+def _on(n, name):
+    return _prop(n, name) is not None and _prop(n, name).find("Enable") is not None
+
+
+def _techs(n, bt, legato, s):
+    """Playing techniques of one .gp note."""
+    t = {}
+    try:
+        if _on(n, "Bended"):
+            o, mid, d = _flt(n, "BendOriginValue") or 0.0, _flt(n, "BendMiddleValue"), _flt(n, "BendDestinationValue") or 0.0
+            oo = _flt(n, "BendOriginOffset")
+            m1, m2 = _flt(n, "BendMiddleOffset1"), _flt(n, "BendMiddleOffset2")
+            do = _flt(n, "BendDestinationOffset")
+            pts = [[(oo if oo is not None else 0) / 100.0, o / 50.0]]
+            if mid is not None:
+                pts.append([(m1 if m1 is not None else 50) / 100.0, mid / 50.0])
+                if m2 is not None and m2 != m1:
+                    pts.append([m2 / 100.0, mid / 50.0])
+            pts.append([(do if do is not None else 100) / 100.0, d / 50.0])
+            t["b"] = [[round(max(0, min(1, a)), 3), round(b, 2)] for a, b in pts]
+        if legato.pop(s, False):
+            t["l"] = 1
+        if _on(n, "HopoOrigin"):
+            legato[s] = True
+        sp = _prop(n, "Slide")
+        if sp is not None:
+            fl = int(float(_text(sp, "Flags", "0")))
+            if fl & 1:
+                t["sl"] = "s"
+            elif fl & 2:
+                t["sl"] = "l"
+                legato[s] = True
+            elif fl & 4:
+                t["so"] = "d"
+            elif fl & 8:
+                t["so"] = "u"
+            if fl & 16:
+                t["si"] = "b"
+            elif fl & 32:
+                t["si"] = "a"
+        v = _text(n, "Vibrato") or _text(bt, "Vibrato")
+        if v:
+            t["v"] = 2 if v.lower().startswith("wide") else 1
+        if _on(n, "PalmMuted"):
+            t["pm"] = 1
+        if (_text(n, "AntiAccent") or "").lower() == "normal":
+            t["gh"] = 1
+        hp = _prop(n, "HarmonicType")
+        if hp is not None:
+            h = (_text(hp, "HType") or "").lower()
+            if h:
+                t["hm"] = {"natural": "n", "artificial": "a", "pinch": "p", "tap": "t"}.get(h, "a")
+            hf = _flt(n, "HarmonicFret")
+            if hf:
+                t["hf"] = hf
+        if _on(n, "Tapped"):
+            t["tp"] = 1
+    except Exception:
+        pass
+    return tech_clean(t)
 
 
 def _load(path):
@@ -115,6 +188,7 @@ def convert(path, track=None):
         meas.append(d)
 
     barlist = bars_of(track)
+    legato = {}
     last = {}
     out = []
     for idx in _expand(meas):
@@ -122,18 +196,21 @@ def convert(path, track=None):
         n_, d_ = sigs[idx]
         ticks = int(round(WHOLE * n_ / d_))
         ev = {}
+        tp = Tup()
         if b is not None:
             for vid in _ints(b.find("Voices")):
                 v = voices.get(vid)
                 if v is None:
                     continue
                 pos = 0.0
+                tp.cur = None
                 for bid in _ints(v.find("Beats")):
                     bt = beats.get(bid)
                     if bt is None:
                         continue
                     r = rhythms.get(int(bt.find("Rhythm").get("ref"))) if bt.find("Rhythm") is not None else None
                     dur = TICKS_QUARTER
+                    tn = 0
                     if r is not None:
                         den = VALUES.get((_text(r, "NoteValue") or "quarter").lower(), 4)
                         dur = WHOLE / den
@@ -144,8 +221,10 @@ def convert(path, track=None):
                         tup = r.find("PrimaryTuplet")
                         if tup is not None and int(tup.get("num") or 1) > 0:
                             dur *= int(tup.get("den") or 1) / int(tup.get("num") or 1)
+                            tn = int(tup.get("num") or 1)
                     if bt.find("GraceNotes") is not None:
                         continue
+                    tp.beat(int(round(pos)), dur, tn)
                     row = []
                     for nid in _ints(bt.find("Notes")):
                         n = notes.get(nid)
@@ -166,13 +245,13 @@ def convert(path, track=None):
                         dead = _prop(n, "Muted") is not None
                         fret = -1 if dead else int(_text(fp, "Fret"))
                         snd = fret + off[s] if fret >= 0 and off[s] and fret + off[s] >= 0 else None
-                        note = [s, fret, snd, dur]
+                        note = [s, fret, snd, dur, _techs(n, bt, legato, s)]
                         last[s] = note
                         row.append(note)
                     if row:
                         ev.setdefault(int(round(pos)), []).extend(row)
                     pos += dur
-        out.append((ticks, ev))
+        out.append((ticks, ev, tp.out()))
 
     tempo = 100
     for a in root.findall("./MasterTrack/Automations/Automation"):

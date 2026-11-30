@@ -58,6 +58,7 @@ h1,h2,h3{font-family:"Bebas Neue","Source Sans 3",sans-serif;font-weight:400;let
 .stage-top{display:flex;align-items:center;justify-content:space-between;padding:10px 16px 0;color:#a8998a;font-size:14px}
 .light{width:14px;height:14px;border-radius:50%;background:var(--acc);opacity:.15;box-shadow:0 0 0 3px #ffffff0d}
 .fig{position:relative}.fig>svg{position:absolute;inset:0;width:100%;height:100%;display:block}.fig.fb{overflow-x:auto;overflow-y:hidden}.fig.fb>svg{right:auto}
+.legend{padding:8px 16px 4px;color:#cbbfae;font-size:14px;line-height:1.35}.legend summary{cursor:pointer;color:#f1e9dc;font-weight:600;padding:4px 0}#lgbody{display:flex;flex-wrap:wrap;gap:8px 22px;padding:6px 0 4px}.legend .lg{display:flex;align-items:center;gap:8px;max-width:100%}.legend .lgi{width:34px;height:24px;flex:none}.legend b{color:#f1e9dc}#run .st.now polygon:not(.tk){fill:#ff4b2b}
 .tonesel{display:flex;align-items:center;gap:8px}.tonesel select{min-width:0}.trkbar{display:flex;align-items:center;gap:10px;margin:8px 0}.trkbar select{min-width:0;max-width:100%;flex:1}.run{height:236px;cursor:grab;touch-action:pan-y}#seek{display:block;width:calc(100% - 32px);margin:8px 16px;accent-color:var(--acc)}.fb{height:128px;border-top:1px solid #ffffff12}
 #run text,#fb text{font-family:"Source Sans 3",sans-serif}
 #run .st.now circle{fill:#ff4b2b}#run .st.now text.f{fill:#1a0702}#run .st.now .strum{stroke:#ff4b2b;opacity:1}#run .st.now text.pk{fill:#ff4b2b}
@@ -197,6 +198,7 @@ textarea{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:1
     <div class="stage-top"><span>Tab · pick directions below · fretboard shows now and next</span><span class="light" id="light" title="Beat" aria-hidden="true"></span></div>
     <div class="fig run" id="runbox" tabindex="0" aria-label="Tab. Scroll, drag or use arrow keys to look ahead when stopped"><svg id="run" role="img" aria-label="Scrolling tab of the current exercise"></svg></div>
     <input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="Scroll through the tab">
+    <details class="legend" id="legend" hidden><summary>What do the symbols on this tab mean?</summary><div id="lgbody"></div></details>
     <div class="fig fb"><svg id="fb" role="img" aria-label="Fretboard showing where your fingers go now and next"></svg></div>
   </div>
   <section class="transport" aria-label="Practice controls">
@@ -567,20 +569,96 @@ function loadTone(name){if(name==='synth'||TONEBUF[name]||TONELOAD[name])return 
   return ac.decodeAudioData(u.buffer.slice(0)).then(buf=>[+m,buf]).catch(()=>null)})).then(list=>{TONEBUF[name]=list.filter(Boolean).sort((a,b)=>a[0]-b[0]);delete TONELOAD[name]});
  return TONELOAD[name]}
 let tone='clean';
-function pluck(fr,t,dur,v){const tb=TONEBUF[tone];
- if(tb&&tb.length){const m=69+12*Math.log2(fr/440);let best=tb[0];for(const x of tb)if(Math.abs(x[0]-m)<Math.abs(best[0]-m))best=x;
-  const s=ac.createBufferSource(),g=ac.createGain(),vol=Math.min(1,v*2.2),end=t+Math.max(.15,dur);
-  s.buffer=best[1];s.playbackRate.value=2**((m-best[0])/12);g.gain.setValueAtTime(vol,t);g.gain.setValueAtTime(vol,Math.max(t,end-.1));g.gain.linearRampToValueAtTime(0,end+.12);
-  s.connect(g);g.connect(master);s.start(t);s.stop(end+.15);return}
- const s=ac.createBufferSource(),g=ac.createGain();s.buffer=kbuf(fr);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);s.connect(g);g.connect(master);s.start(t);s.stop(t+dur+.03)}
+const VOICE={};
+function pluck(fr,t,dur,v,o){o=o||{};const tb=TONEBUF[tone];let rate=1,sampled=false,vol;
+ const s=ac.createBufferSource(),g=ac.createGain();
+ if(tb&&tb.length){const m=69+12*Math.log2(fr/440);let best=tb[0];for(const x of tb)if(Math.abs(x[0]-m)<Math.abs(best[0]-m))best=x;s.buffer=best[1];rate=2**((m-best[0])/12);sampled=true;vol=Math.min(1,v*2.2)}
+ else{s.buffer=kbuf(fr);vol=v}
+ if(o.soft)vol*=o.soft;
+ const end=t+(sampled?Math.max(.15,dur):dur);s.playbackRate.value=rate;
+ if(sampled){g.gain.setValueAtTime(vol,t);g.gain.setValueAtTime(vol,Math.max(t,end-.1));g.gain.linearRampToValueAtTime(0,end+.12)}
+ else{g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,end)}
+ if(o.pm||o.dead){const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=o.dead?420:1300;s.connect(f);f.connect(g)}else s.connect(g);
+ g.connect(master);
+ const nd=o.nd||dur,D=s.detune;
+ if(o.si){D.setValueAtTime(o.si==='b'?-500:500,t);D.linearRampToValueAtTime(0,t+Math.min(.14,nd*.45))}
+ if(o.bend&&o.bend.length){const p=o.bend;D.setValueAtTime(p[0][1]*100,t);for(let k=1;k<p.length;k++)D.linearRampToValueAtTime(p[k][1]*100,t+Math.max(.02,p[k][0]*nd));}
+ if(o.glide){const sp=o.glide[1],tg=o.glide[0]*100;D.setValueAtTime(0,t+sp*.22);D.linearRampToValueAtTime(tg,t+Math.max(.03,sp-.006))}
+ if(o.so){const dir=o.so==='d'?-1:1,a=t+Math.max(.04,nd*.6),e=t+Math.max(.09,nd*.98);D.setValueAtTime(0,a);D.linearRampToValueAtTime(dir*600,e);g.gain.cancelScheduledValues(a);g.gain.setValueAtTime(vol,a);g.gain.linearRampToValueAtTime(0,e+.05)}
+ let lfo=null;
+ if(o.vib){const wide=o.vib>1,l=ac.createOscillator(),lg=ac.createGain(),a=t+Math.min(.2,nd*.3);l.frequency.value=wide?6.2:5.2;lg.gain.setValueAtTime(0,t);lg.gain.setValueAtTime(0,a);lg.gain.linearRampToValueAtTime(wide?55:30,a+.22);l.connect(lg);lg.connect(D);l.start(t);l.stop(end+.2);lfo=l}
+ s.start(t);s.stop(end+.2);
+ return{s,g,end,vol,rate,fr,sampled,lfo}}
+function legatoTo(vo,fr,t,dur,v,o){o=o||{};
+ if(!vo||t>=vo.end||Math.abs(12*Math.log2(fr/vo.fr))>7)return null;
+ try{const s=vo.s,g=vo.g.gain,end=t+Math.max(.15,dur),vol=vo.vol*(o.soft||.85);
+  s.playbackRate.setValueAtTime(vo.rate*fr/vo.fr,t);s.detune.cancelScheduledValues(t+.0005);s.detune.setValueAtTime(0,t);
+  if(vo.lfo){try{vo.lfo.stop(t)}catch(e){}vo.lfo=null}
+  g.cancelScheduledValues(t+.0005);g.setValueAtTime(vol,t);g.setValueAtTime(vol,Math.max(t,end-.1));g.linearRampToValueAtTime(0,end+.12);s.stop(end+.2);
+  const nd=o.nd||dur,D=s.detune;
+  if(o.bend&&o.bend.length){const p=o.bend;D.setValueAtTime(p[0][1]*100,t);for(let k=1;k<p.length;k++)D.linearRampToValueAtTime(p[k][1]*100,t+Math.max(.02,p[k][0]*nd))}
+  if(o.glide){const sp=o.glide[1];D.setValueAtTime(0,t+sp*.22);D.linearRampToValueAtTime(o.glide[0]*100,t+Math.max(.03,sp-.006))}
+  if(o.vib){const wide=o.vib>1,l=ac.createOscillator(),lg=ac.createGain(),a=t+Math.min(.2,nd*.3);l.frequency.value=wide?6.2:5.2;lg.gain.setValueAtTime(0,t);lg.gain.setValueAtTime(0,a);lg.gain.linearRampToValueAtTime(wide?55:30,a+.22);l.connect(lg);lg.connect(D);l.start(t);l.stop(end+.2);vo.lfo=l}
+  vo.end=end;vo.rate=vo.rate*fr/vo.fr;vo.fr=fr;return vo}catch(e){return null}}
 function click(t,acc){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=acc?1650:1050;g.gain.setValueAtTime(acc?.45:.26,t);g.gain.exponentialRampToValueAtTime(.001,t+.045);o.connect(g);g.connect(master);o.start(t);o.stop(t+.06)}
 const freq=(s,f)=>OPEN[s]*2**(f/12);
 
 /* ---------- drawing ---------- */
 const run=$('#run'),fb=$('#fb');let G=null,F=null,track=null,curStep=-1,pos=0,startPos=0;
+const TC='#ffcf70';
+function hasTech(it){return it.steps.some(s=>s.tu||(s.n||[]).some(n=>n[3]))}
+function bendLabel(v){const m={.5:'¼',1:'½',1.5:'¾',2:'full',3:'1½',4:'2',5:'2½',6:'3'};return m[v]||String(+(v/2).toFixed(1))}
+function noteSvg(i,x,n,T,sg,cw,st){const[s,f]=n,tc=n[3]||null,y=T+s*sg;let g='';
+ if(f<0)return`<circle cx="${x}" cy="${y}" r="12.5" fill="#f1e9dc"/><text class="f" x="${x}" y="${y+5}" text-anchor="middle" font-size="15" font-weight="600" fill="#14110f">x</text>`;
+ const len=st.len||1,w=Math.max(cw*.9,(len-1)*cw+cw*.9);
+ if(tc&&tc.hm){g+=`<polygon points="${x-16},${y} ${x},${y-16} ${x+16},${y} ${x},${y+16}" fill="#f1e9dc"/><text class="f" x="${x}" y="${y+4}" text-anchor="middle" font-size="13" font-weight="700" fill="#14110f">${f}</text>`;
+  if(tc.hm!=='n')g+=`<text class="tk" x="${x}" y="${y-19}" text-anchor="middle" font-size="10" font-weight="700" fill="${TC}">${{a:'A.H.',p:'P.H.',t:'T.H.'}[tc.hm]||'A.H.'}</text>`}
+ else if(tc&&tc.gh)g+=`<circle cx="${x}" cy="${y}" r="12.5" fill="#14110f" stroke="#f1e9dc" stroke-width="2"/><text class="f" x="${x}" y="${y+4}" text-anchor="middle" font-size="12" font-weight="600" fill="#f1e9dc">(${f})</text>`;
+ else g+=`<circle cx="${x}" cy="${y}" r="12.5" fill="#f1e9dc"/><text class="f" x="${x}" y="${y+5}" text-anchor="middle" font-size="15" font-weight="600" fill="#14110f">${f}</text>`;
+ if(!tc)return g;
+ const st1=`class="tk" fill="none" stroke="${TC}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"`;
+ let wx=null,wy=y-22;
+ if(tc.b&&tc.b.length){const hh=sg*.5,x0=x+14,pts=tc.b.map(p=>[x0+p[0]*w,Math.max(16,y-9-p[1]*hh)]),mx=Math.max(...tc.b.map(p=>p[1]));
+  const first=tc.b[0][1],last=tc.b[tc.b.length-1][1],tp=pts.reduce((a,p)=>p[1]<a[1]?p:a,pts[0]);
+  g+=`<path ${st1} d="M${pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join('L')}"/>`;
+  const pk=tc.b.findIndex(p=>p[1]===mx),up=pk>0||first<mx,e=pts[pk],last2=tc.b[tc.b.length-1][1];
+  if(mx>0&&up)g+=`<polygon class="tk" points="${e[0]-4},${e[1]+6} ${e[0]},${e[1]-2} ${e[0]+4},${e[1]+6}" fill="${TC}"/>`;
+  if(last2<mx){const z=pts[pts.length-1];g+=`<polygon class="tk" points="${z[0]-4},${z[1]-6} ${z[0]},${z[1]+2} ${z[0]+4},${z[1]-6}" fill="${TC}"/>`}
+  const pre=first>0&&mx<=first;
+  g+=`<text class="tk" x="${tp[0]}" y="${tp[1]-5}" text-anchor="middle" font-size="11" font-weight="700" fill="${TC}">${pre?'pre ':''}${mx>0?bendLabel(mx):''}</text>`;
+  if(tc.v){const z=pts[pts.length-1];wx=z[0]+3;wy=z[1]}}
+ if(tc.l){let j=i-1,pj=null;for(;j>=Math.max(0,i-40);j--){const p=(item.steps[j].n||[]).find(m=>m[0]===s&&m[1]>=0);if(p){pj=p;break}}
+  if(pj&&!(pj[3]&&pj[3].sl)){const x1=j*cw,mid=(x1+x)/2,hgt=Math.min(20,7+(x-x1)/7);
+   g+=`<path ${st1} d="M${x1+5},${y-17}Q${mid},${y-17-hgt} ${x-5},${y-17}"/><text class="tk" x="${mid}" y="${y-17-hgt/2-3}" text-anchor="middle" font-size="11" font-weight="700" fill="${TC}">${f>pj[1]?'H':'P'}</text>`}}
+ if(tc.sl){const nx=nextOn2(i,s);const up=nx?nx[1]>f:true;
+  if(nx){const x2=nx[0]*cw;g+=`<path ${st1} d="M${x+16},${up?y+7:y-7}L${x2-16},${up?y-7:y+7}"/>`}
+  else g+=`<path ${st1} d="M${x+16},${y+7}L${x+16+cw*.5},${y-7}"/>`}
+ if(tc.so){const d=tc.so==='d',w2=cw*.5;g+=`<path ${st1} d="M${x+16},${d?y-6:y+6}L${x+16+w2},${d?y+7:y-7}"/>`}
+ if(tc.si){const b=tc.si==='b',w2=cw*.5;g+=`<path ${st1} d="M${x-16-w2},${b?y+8:y-8}L${x-16},${b?y-2:y+2}"/>`}
+ if(tc.v){const x0=wx==null?x-10:wx,n=Math.max(3,Math.ceil((wx==null?Math.max(w,cw*.9)+6:Math.max(w,cw*.8))/8));g+=`<path ${st1} d="M${x0},${wy}${' q2,-5 4,0 t4,0'.repeat(n)}"/>`}
+ if(tc.tp)g+=`<text class="tk" x="${x}" y="${y-17}" text-anchor="middle" font-size="12" font-weight="700" fill="${TC}">T</text>`;
+ return g}
+function nextOn2(i,s){for(let j=i+1;j<Math.min(item.steps.length,i+40);j++){const x=(item.steps[j].n||[]).find(n=>n[0]===s&&n[1]>=0);if(x)return[j,x[1]]}return null}
+function pmSvg(T,cw){let out='',a=null,z=null;const flush=()=>{if(a!=null){const x0=a*cw-14,x1=Math.max(z*cw+14,x0+44),y=T-30;out+=`<text class="tk" x="${x0}" y="${y-3}" font-size="12" font-weight="700" fill="${TC}">P.M.</text><path class="tk" d="M${x0+34},${y-7}H${x1}V${y-1}" fill="none" stroke="${TC}" stroke-width="1.6" stroke-dasharray="4 3"/>`;a=z=null}};
+ item.steps.forEach((st,i)=>{if(!st.n||!st.n.length)return;const pm=st.n.some(n=>n[3]&&n[3].pm);if(pm){if(a==null)a=i;z=i}else flush()});flush();return out}
+function legendFor(it){const k={};if(it.chord)return'';for(const st of it.steps){if(st.tu)k.tu=1;for(const n of st.n||[]){if(n[1]<0)k.x=1;const t=n[3];if(!t)continue;for(const q in t)k[q]=1}}
+ const I=p=>`<svg class="lgi" viewBox="0 0 34 24" aria-hidden="true">${p}</svg>`,sw=`fill="none" stroke="${TC}" stroke-width="2" stroke-linecap="round"`;
+ const L=[];
+ if(k.b)L.push([I(`<path ${sw} d="M4 20Q18 20 26 6"/><polygon points="22,9 27,3 30,11" fill="${TC}"/>`),'<b>Bend</b> (½, full, 1½): push the string up to that pitch. An arrow down means let it back.']);
+ if(k.l)L.push([I(`<path ${sw} d="M6 17Q17 5 28 17"/><text x="17" y="9" text-anchor="middle" font-size="9" font-weight="700" fill="${TC}">H</text>`),'<b>H / P</b> arc: hammer-on or pull-off. Pick only the first note, the next one sounds by your fretting finger alone.']);
+ if(k.sl)L.push([I(`<path ${sw} d="M5 19L29 5"/>`),'<b>Slide</b>: keep pressing and glide along the string to the next number.']);
+ if(k.so||k.si)L.push([I(`<path ${sw} d="M5 6L16 19M20 19L29 8"/>`),'<b>Short slide</b> into or out of a note.']);
+ if(k.v)L.push([I(`<path ${sw} d="M3 12q2-6 4 0t4 0t4 0t4 0t4 0t4 0t4 0"/>`),'<b>Vibrato</b>: shake the string so the pitch wobbles.']);
+ if(k.pm)L.push([I(`<text x="2" y="14" font-size="11" font-weight="700" fill="${TC}">P.M.</text><path ${sw} stroke-dasharray="3 3" d="M2 19H32"/>`),'<b>Palm mute</b>: rest the edge of your picking hand on the strings for a tight, dull chug.']);
+ if(k.hm)L.push([I(`<polygon points="17,2 29,12 17,22 5,12" fill="#f1e9dc"/>`),'<b>Harmonic</b> (diamond): touch the string lightly above the fret instead of pressing it down. A.H. / P.H. / T.H. are artificial, pinch and tapped.']);
+ if(k.gh)L.push([I(`<circle cx="17" cy="12" r="9" fill="none" stroke="#f1e9dc" stroke-width="2"/>`),'<b>Ghost note</b> (in brackets): play it very softly.']);
+ if(k.tp)L.push([I(`<text x="17" y="17" text-anchor="middle" font-size="15" font-weight="700" fill="${TC}">T</text>`),'<b>Tapping</b>: hammer the note down with a finger of your picking hand.']);
+ if(k.x)L.push([I(`<text x="17" y="18" text-anchor="middle" font-size="16" font-weight="700" fill="#f1e9dc">x</text>`),'<b>Muted note</b>: a dull thud with no pitch.']);
+ if(k.tu)L.push([I(`<path ${sw} d="M4 12v5h26v-5"/><text x="17" y="9" text-anchor="middle" font-size="11" font-weight="700" font-style="italic" fill="${TC}">3</text>`),'<b>Triplet</b> bracket: that many notes squeezed into the space of fewer, an even gallop.']);
+ return L.map(([i,t])=>`<span class="lg">${i}<span>${t}</span></span>`).join('')}
 function drawRun(){
  if(!item)return;const W=run.clientWidth,H=run.clientHeight;if(!W)return;
- const T=50,B=H-42,sg=(B-T)/5,cw=item.chord?(W<520?52:66):(W<520?30:38),P=Math.round(Math.min(W*.3,230));G={T,B,sg,cw,P};
+ const hasT=!item.chord&&hasTech(item),T=hasT?66:50,B=H-(hasT?60:42),sg=(B-T)/5,cw=item.chord?(W<520?52:66):(W<520?30:38),P=Math.round(Math.min(W*.3,230));G={T,B,sg,cw,P};
  let tr='';
  item.steps.forEach((st,i)=>{const x=i*cw;let g='';
   if(st.bar)g+=`<line x1="${x-cw/2}" x2="${x-cw/2}" y1="${T}" y2="${B}" stroke="#f1e9dc" stroke-opacity=".45"/>`;
@@ -588,9 +666,11 @@ function drawRun(){
    if(st.first)g+=`<text x="${x}" y="${T-18}" text-anchor="middle" font-size="20" font-weight="700" fill="#f1e9dc">${esc(st.c)}</text>`}
   else{if(st.t)g+=`<text class="pk" x="${x}" y="${T-20}" text-anchor="middle" font-size="${st.t.length>2?13:15}" font-weight="600" fill="#cbbfae">${esc(st.t==='target'?'aim':st.t)}</text>`;
    if(st.len>1)st.n.forEach(([s])=>{g+=`<line x1="${x+13}" x2="${x+(st.len-1)*cw}" y1="${T+s*sg}" y2="${T+s*sg}" stroke="#f1e9dc" stroke-width="4" stroke-linecap="round" stroke-opacity=".5"/>`});
-   st.n.forEach(([s,f])=>{g+=`<circle cx="${x}" cy="${T+s*sg}" r="12.5" fill="#f1e9dc"/><text class="f" x="${x}" y="${T+s*sg+5}" text-anchor="middle" font-size="15" font-weight="600" fill="#14110f">${f<0?'x':f}</text>`})}
-  if(st.p)g+=`<text class="pk" x="${x}" y="${B+28}" text-anchor="middle" font-size="16" fill="#cbbfae" opacity="${st.miss?.4:1}">${st.p==='d'?'↓':'↑'}</text>`;
+   st.n.forEach(nt=>{g+=noteSvg(i,x,nt,T,sg,cw,st)})}
+  if(st.p&&(item.chord||st.n.some(n=>!(n[3]&&(n[3].l||n[3].tp)))))g+=`<text class="pk" x="${x}" y="${B+28}" text-anchor="middle" font-size="16" fill="#cbbfae" opacity="${st.miss?.4:1}">${st.p==='d'?'↓':'↑'}</text>`;
+  if(st.tu&&!item.chord){const a=x-15,z=x+(st.tu[1]-1)*cw+15,y=B+43;g+=`<path class="tk" d="M${a},${y-5}V${y}H${z}V${y-5}" fill="none" stroke="#ffcf70" stroke-width="2"/><text class="tk" x="${(a+z)/2}" y="${y+15}" text-anchor="middle" font-size="14" font-weight="700" font-style="italic" fill="#ffcf70">${st.tu[0]}</text>`}
   tr+=`<g class="st" id="s${i}">${g}</g>`});
+ if(hasT)tr+=pmSvg(T,cw);
  const end=item.steps.length*cw-cw/2;
  tr+=`<line x1="${end}" x2="${end}" y1="${T}" y2="${B}" stroke="#ff4b2b" stroke-width="3"/><text x="${end+8}" y="${T-18}" font-size="14" fill="#ff4b2b">loop</text>`;
  let h=`<rect x="${P-19}" y="${T-34}" width="38" height="${B-T+76}" rx="10" fill="#ff4b2b" fill-opacity=".16"/>`;
@@ -657,12 +737,24 @@ function applyTheme(t){const r=document.documentElement;if(t==='system')r.remove
 $('#theme').onclick=()=>{const cur=LS.get('fw-theme','system');const i=THEMES.findIndex(x=>x[0]===cur);applyTheme(THEMES[(i+1)%3][0])};
 function showToday(){const m=Math.round((mins[today()]||0)/60);$('#today').innerHTML=`Today <b>${m} min</b>`}
 function setBpm(v){bpm=Math.max(30,Math.min(260,Math.round(v)));$('#bpmv').value=bpm;$('#bpmv').textContent=bpm;$('#bpm').value=bpm;if(item){(prog[item.id]=prog[item.id]||{best:0,log:[]}).bpm=bpm;save();ladder()}}
+const NAT={12:12,7:19,19:19,5:24,24:24,4:28,9:28,16:28,3:31,2:34};
+function soundOf(n){const f=n[1],sf=n[2],tc=n[3];if(f>=0&&tc&&tc.hm){const off=sf==null?0:sf-f;return off+(tc.hm==='n'?(NAT[f]??f+12):f+12)}return sf??f}
+function nextOn(i,s){for(let j=i+1;j<Math.min(item.steps.length,i+40);j++){const x=(item.steps[j].n||[]).find(n=>n[0]===s&&n[1]>=0);if(x)return{j,n:x}}return null}
 function sched(i,t){const st=item.steps[i],d=60/bpm/item.spb,beat=i%item.spb===0;
  if(beat&&$('#clk').checked)click(t,(i/item.spb)%item.bpb===0);
- if($('#snd').checked&&st.n&&st.n.length){const ns=st.n.filter(n=>n[1]>=0),dur=st.len?Math.min(4.5,d*st.len*1.05):Math.min(1.2,Math.max(.18,d*1.6));
+ if($('#snd').checked&&st.n&&st.n.length){let dur=st.len?Math.min(4.5,d*st.len*1.05):Math.min(1.2,Math.max(.18,d*1.6));
   const v=(st.leg||LEG[st.t])?.32:.5;
-  if(item.chord)ns.slice().sort((a,b)=>st.p==='u'?a[0]-b[0]:b[0]-a[0]).filter(n=>st.p!=='u'||n[0]<4).forEach(([s,f],k)=>pluck(freq(s,f),t+k*.012,Math.max(.4,dur),st.p==='u'?.18:.24));
-  else ns.forEach(([s,f,sf])=>pluck(freq(s,sf??f),t,dur,ns.length>1?.36:v))}
+  if(item.chord){st.n.filter(n=>n[1]>=0).slice().sort((a,b)=>st.p==='u'?a[0]-b[0]:b[0]-a[0]).filter(n=>st.p!=='u'||n[0]<4).forEach(([s,f],k)=>pluck(freq(s,f),t+k*.012,Math.max(.4,dur),st.p==='u'?.18:.24))}
+  else{const many=st.n.length>1;
+   st.n.forEach(n=>{const s=n[0],tc=n[3]||null;
+    if(n[1]<0){pluck(freq(s,3),t,.07,.34,{dead:1,nd:.07});return}
+    const snd=soundOf(n),fr=freq(s,snd),nd=d*(st.len||1),o={nd};let du=dur;
+    if(tc){if(tc.b)o.bend=tc.b;if(tc.v)o.vib=tc.v;if(tc.pm)o.pm=1;if(tc.gh)o.soft=.5;if(tc.tp)o.soft=.8;if(tc.si)o.si=tc.si;if(tc.so)o.so=tc.so;
+     if(tc.sl){const nx=nextOn(i,s);if(nx){o.glide=[soundOf(nx.n)-snd,(nx.j-i)*d];du=Math.max(du,(nx.j-i)*d*1.03)}}
+     if(tc.pm)du=Math.min(du,Math.max(.1,Math.min(.26,d*.85)));if(tc.hm)du=Math.min(du,2.2)}
+    const vv=many?.36:v;
+    if(tc&&tc.l){const vo=legatoTo(VOICE[s],fr,t,du,vv,o);if(vo){VOICE[s]=vo;return}o.soft=(o.soft||1)*.7}
+    VOICE[s]=pluck(fr,t,du,vv,o)})}}
  vq.push({i,t,d,beat})}
 function onLoop(){passes++;const a=$('#auto').checked,tg=+$('#tgt').value||bpm,inc=+$('#inc').value||4,ev=+$('#every').value||2;
  if(a&&passes%ev===0&&bpm<tg)setBpm(Math.min(tg,bpm+inc));status()}
@@ -673,7 +765,7 @@ function start(){if(!item||!item.steps.length)return;try{ensureAC();loadTone(ton
  playing=true;passes=0;vq=[];cur=null;idx=Math.min(startPos,item.steps.length-1);const t0=ac.currentTime+.15,bd=60/bpm;let t=t0;
  if($('#cin').checked){for(let b=0;b<item.bpb;b++){click(t0+b*bd,b===0);vq.push({i:-1,t:t0+b*bd,beat:true})}t=t0+item.bpb*bd}
  nextT=t;timer=setInterval(tick,25);tick();$('#play').innerHTML='<svg aria-hidden="true" class="ic fill"><use href="#i-stop"/></svg><span>Stop</span>';$('#play').classList.add('on');status($('#cin').checked?'Count-in…':'Go');lastFrame=performance.now();requestAnimationFrame(frame)}
-function stop(){playing=false;startPos=0;clearInterval(timer);vq=[];$('#play').innerHTML='<svg aria-hidden="true" class="ic fill"><use href="#i-play"/></svg><span>Play</span>';$('#play').classList.remove('on');light.style.opacity=.15;save()}
+function stop(){playing=false;for(const k in VOICE)delete VOICE[k];startPos=0;clearInterval(timer);vq=[];$('#play').innerHTML='<svg aria-hidden="true" class="ic fill"><use href="#i-play"/></svg><span>Play</span>';$('#play').classList.remove('on');light.style.opacity=.15;save()}
 function frame(now){if(!playing)return;const at=ac.currentTime;
  while(vq.length&&vq[0].t<=at){const e=vq.shift();if(e.beat)lastBeat=e.t;if(e.i>=0){cur=e;mark(e.i);if(e.i===0&&passes===0)status()}}
  pos=cur?cur.i+Math.min(1,(at-cur.t)/cur.d):idx;place(pos);{const sk=$('#seek');if(sk)sk.value=pos}
@@ -696,7 +788,7 @@ document.addEventListener('keydown',e=>{if(e.code==='Space'&&!/INPUT|TEXTAREA|SE
 function select(it){if(playing)stop();item=it;pos=0;curStep=-1;passes=0;
  $('#iname').textContent=it.name;$('#itip').textContent=it.tip;$('#tgt').value=it.target;
  const lv=it.level!=null?LEVELS[it.level].name:it.cfg?'Scale trainer':'My song';$('#imeta').innerHTML=[lv,`Goal ${it.target} bpm`,it.chord?'Strums per beat: '+it.spb:'Notes per beat: '+it.spb,best(it.id)>=it.target?'<span style="color:var(--ok)">Done</span>':''].filter(Boolean).map(x=>`<span>${x}</span>`).join('');
- setBpm(prog[it.id]?.bpm||it.start);drawRun();drawFB();status('Space bar starts and stops.');
+ setBpm(prog[it.id]?.bpm||it.start);{const tc=!it.chord&&hasTech(it),lg=$('#legend'),h=tc?legendFor(it):'';$('#runbox').style.height=tc?(innerWidth<=600?'282px':'300px'):'';$('#lgbody').innerHTML=h;lg.hidden=!h}drawRun();drawFB();status('Space bar starts and stops.');
  {const tb=$('#trkbar'),ts=$('#trksel'),g=it.gp;if(g&&g.tracks&&g.tracks.length>1){tb.hidden=false;ts.innerHTML=g.tracks.map(t=>`<option value="${t.i}"${t.i===g.track?' selected':''}>${esc(t.name)}${t.notes?` (${t.notes} notes)`:''}</option>`).join('')}else tb.hidden=true}
  render()}
 $('#trksel').onchange=async e=>{const sg=songs.find(x=>x.id===(item&&item.id));if(!sg||!sg.gp)return;const sel=e.target;sel.disabled=true;status('Loading that track…');let r;try{r=sg.gp.ss?await API().ss_convert(sg.gp.ss,+sel.value):await API().gp_convert(sg.gp.path,+sel.value)}catch(x){r={error:'Could not load that track.'}}sel.disabled=false;if(r.error){status(r.error);sel.value=sg.gp.track;return}sg.steps=r.steps;sg.spb=r.spb;sg.gp={...sg.gp,track:r.track,tracks:r.tracks};save();select(songItem(sg));status('Track loaded.')};
