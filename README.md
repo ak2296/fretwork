@@ -26,5 +26,16 @@ Windows may show a SmartScreen warning the first time because the app is not cod
 ## Playing techniques
 Imported tabs keep their techniques, show them on the tab and play them: bends (with the amount, pre-bends and releases), hammer-ons and pull-offs (H / P arcs, the second note is not picked), slides (to the next note, into and out of a note), vibrato, palm mute (P.M. bracket), natural, artificial, pinch and tapped harmonics (diamonds), ghost notes, muted notes (x), tapping (T) and triplets or other tuplets (bracket with a number). A **What do the symbols mean?** panel under the tab explains the ones in the song you are playing. Re-import a song you added before to get the techniques.
 
+## Shredder lab (levels 10 to 15)
+Six levels aimed at six specific problems, 27 drills that do not repeat the earlier ones:
+- **10 Brain to fingers**: rest bars for mental rehearsal, random-order notes, chunked cells, starting on the beat from silence.
+- **11 Finger independence**: planted fingers, non-adjacent pairs, building a shape and holding it.
+- **12 Speed ceiling**: burst bar then rest bar, one beat on and one off, doubling, sixteenths into thirty-seconds, triplets into sextuplets.
+- **13 Landing accuracy**: fret-marker leaps, jumps with a rest to prepare, the same jumps blind, guide-finger glides, random landings.
+- **14 Picking hand**: picking on muted strings, even and odd numbers of notes per string, starting on the upstroke.
+- **15 Hands together**: fret before the pick, pick that keeps moving through rests, groups of five and seven.
+
+What is evidence and what is not: mental rehearsal (Pascual-Leone 1995, Bernardi 2013) and short rests between short practice bouts (Bönstrup 2019, with the 2025 PNAS caveat that part of that gain may be short-term recovery) come from research on keyboard and piano sequence tasks, not guitar. Finger coupling ("enslaving") is documented anatomy and neuroscience. The speed-burst, gear-change and landing methods are common teaching practice (Premier Guitar, tonebase, Guitar World and others), not controlled trials. Nothing here has been tested on a large group of guitarists.
+
 ## Sound
 Guitar notes are real recordings (clean, overdrive, distortion, acoustic) chosen with the **Sound** picker; **Simple synth** is the old plucked-string sound. Samples: FluidR3_GM by Frank Wen, Creative Commons Attribution 3.0, via [MIDI.js soundfonts](https://github.com/gleitz/midi-js-soundfonts) (MIT). `tools/make_samples.py` rebuilds the embedded samples.
