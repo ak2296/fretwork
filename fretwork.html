@@ -838,7 +838,8 @@ $('#messy').onclick=()=>{setBpm(bpm-(+$('#inc').value||4));status(`Down to ${bpm
 document.addEventListener('keydown',e=>{if(e.code==='Space'&&!/INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName)){e.preventDefault();playing?stop():start()}});
 
 /* ---------- library panes ---------- */
-function select(it){if(playing)stop();item=it;pos=0;curStep=-1;passes=0;
+function startItem(){try{const l=LS.get('fw-last',null);if(l&&l.id){const d=DRILLS.find(x=>x.id===l.id);if(d)return drillItem(d);const sg=songs.find(x=>x.id===l.id);if(sg)return songItem(sg);if(l.cfg)return scaleItem(l.cfg)}}catch(e){}return drillItem(DRILLS[0])}
+function select(it){if(playing)stop();item=it;if(it&&it.id)LS.set('fw-last',{id:it.id,cfg:it.cfg||null});pos=0;curStep=-1;passes=0;
  $('#iname').textContent=it.name;$('#itip').textContent=it.tip;$('#tgt').value=it.target;
  const lv=it.level!=null?LEVELS[it.level].name:it.cfg?'Scale trainer':'My song';$('#imeta').innerHTML=[lv,`Goal ${it.target} bpm`,it.chord?'Strums per beat: '+it.spb:'Notes per beat: '+it.spb,best(it.id)>=it.target?'<span style="color:var(--ok)">Done</span>':''].filter(Boolean).map(x=>`<span>${x}</span>`).join('');
  setBpm(prog[it.id]?.bpm||it.start);{const tc=!it.chord&&hasTech(it),lg=$('#legend'),h=tc?legendFor(it):'';$('#runbox').style.height=tc?(innerWidth<=600?'282px':'300px'):'';$('#lgbody').innerHTML=h;lg.hidden=!h}drawRun();drawFB();status('Space bar starts and stops.');
@@ -955,7 +956,7 @@ window.addEventListener('pywebviewready',async()=>{
 /* ---------- boot ---------- */
 function boot(data){data=data||{};
  songs=data.songs||LS.get('fw-songs',null)||SAMPLES.map(s=>({...s}));scfg=LS.get('fw-scfg',null)||{key:9,sc:'minpent',pat:'nps',pos:0,str:2,seq:'updown',spb:4,legato:false};prog=data.prog||LS.get('fw-prog',{});mins=data.mins||LS.get('fw-mins',{});
- applyTheme(LS.get('fw-theme','system'));select(drillItem(DRILLS[0]));drawFB();showToday();const t0=TABS.find(t=>'#'+t[1]===location.hash);if(t0&&t0[0]!=='drills')goTab(t0[0])}
+ applyTheme(LS.get('fw-theme','system'));select(startItem());drawFB();showToday();const t0=TABS.find(t=>'#'+t[1]===location.hash);if(t0&&t0[0]!=='drills')goTab(t0[0])}
 window.claude?.hot?.snapshot?.(()=>({songs,prog,mins}));
 window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{});
 }
